@@ -66,6 +66,9 @@
     },
     "select": {
       "wired": false
+    },
+    "link": {
+      "wired": false
     }
   },
   "sound": false,
@@ -128,6 +131,8 @@
     "components/Heading.tsx": "686aa52efa469f97",
     "components/IconButton.tsx": "fdb801a5f4f641ce",
     "components/IconSetProvider.tsx": "d7950e048644c6ed",
+    "components/Link.module.css": "d81335ccbe475fc4",
+    "components/Link.tsx": "6aeb7830f6aa88e5",
     "components/ProgressBar.module.css": "de249bd989fc1448",
     "components/ProgressBar.tsx": "609b0c178707481d",
     "components/SegmentedControl.module.css": "d224264b04dd18c2",
@@ -164,7 +169,7 @@
     "icons/icons.tsx": "91579ed548a72d96",
     "icons/sets/create.tsx": "3ebd4e96841cc129",
     "icons/switchable.tsx": "05aafed4a6bd1c70",
-    "index.ts": "ae5f6a3875a430c8",
+    "index.ts": "488b1e01480ae83d",
     "kit/core/controller.ts": "b927182a34b3a034",
     "kit/core/dispatcher.ts": "ca089376180b5665",
     "kit/core/engine.ts": "6a0e171c99064143",

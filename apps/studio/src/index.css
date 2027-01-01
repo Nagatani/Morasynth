@@ -301,3 +301,29 @@
 .studio-hidden-input {
   display: none;
 }
+
+/* Footer */
+.studio-footer {
+  border-top: var(--tl-border-width) solid var(--tl-border);
+  background: var(--tl-surface);
+  margin-top: var(--tl-space-4);
+}
+
+.studio-footer-inner {
+  max-width: 1280px;
+  margin-inline: auto;
+  padding: var(--tl-space-3) var(--tl-space-4);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tl-space-2);
+}
+
+.studio-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tl-space-2);
+  font-size: var(--tl-text-xs);
+}

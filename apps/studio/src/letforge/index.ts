@@ -13,6 +13,7 @@ export * from './components/Divider';
 export * from './components/EmptyState';
 export * from './components/Heading';
 export * from './components/IconButton';
+export * from './components/Link';
 export * from './components/ProgressBar';
 export * from './components/SegmentedControl';
 export * from './components/Select';

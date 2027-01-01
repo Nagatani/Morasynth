@@ -19,6 +19,7 @@ import {
   DownloadIcon,
   Heading,
   Icon,
+  Link,
   MusicIcon,
   PlayIcon,
   ProgressBar,
@@ -519,6 +520,33 @@ export function App() {
           onImportConfig={handleImportConfig}
         />
       </main>
+
+      <footer className="studio-footer">
+        <div className="studio-footer-inner">
+          <Text as="span" size="xs" tone="muted">
+            Morasynth Studio — Pure Web Audio API Japanese TTS
+          </Text>
+          <nav className="studio-footer-links" aria-label="関連リポジトリ">
+            <Link
+              href="https://github.com/Nagatani/Morasynth"
+              variant="quiet"
+              external
+            >
+              GitHub: Nagatani/Morasynth
+            </Link>
+            <Text as="span" size="xs" tone="muted" aria-hidden="true">
+              /
+            </Text>
+            <Link
+              href="https://github.com/Nagatani/Letforge"
+              variant="quiet"
+              external
+            >
+              UI: Nagatani/Letforge
+            </Link>
+          </nav>
+        </div>
+      </footer>
     </div>
   );
 }
