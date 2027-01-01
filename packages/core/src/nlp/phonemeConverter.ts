@@ -511,12 +511,20 @@ export function recomputeProsody(
             vowelF0Start = Math.max(55, moraF0 * (1 - 0.035 * Math.max(0.3, intonationScale)));
           }
 
-          // Contextual duration modeling: intrinsic vowel length + phrase position
+          // Contextual duration modeling: intrinsic vowel length + phrase position + mora isochrony
           let durMult = 1.0;
           if (mIdx === 0 && phrase.moras.length > 2) durMult *= 0.93;
           if (!isUtteranceFinalMora && mIdx === phrase.moras.length - 1) durMult *= 1.12;
           if (vSym === 'i' || vSym === 'u') durMult *= 0.92;
           else if (vSym === 'a') durMult *= 1.06;
+          // Mora isochrony compensatory shortening: longer consonant -> slightly shorter vowel
+          if (!mora.consonant) {
+            durMult *= 1.06;
+          } else {
+            const cDur = DEFAULT_PHONEME_TABLE[mora.consonant].durationMs;
+            if (cDur >= 65) durMult *= 0.90;
+            else if (cDur >= 48) durMult *= 0.95;
+          }
           const nextMora = phrase.moras[mIdx + 1];
           if (nextMora && (nextMora.vowel === 'N' || (nextMora.consonant && VOICED_OBSTRUENTS.has(nextMora.consonant)))) {
             durMult *= 1.05;
@@ -568,6 +576,132 @@ export function recomputeProsody(
       };
       allPhonemes.push(pauseEv);
       cursorMs += pauseDur;
+    }
+  }
+
+  // --- Continuous-Time Fujisaki F0 Model + Catathesis (Downstep) ---
+  // ln F0(t) = ln Fb + sum Ap_i * Gp(t - T0_i) + sum Aa_j * [Ga(t - T1_j) - Ga(t - T2_j)]
+  if (intonationScale > 0.01 && accentPhrases.length > 0) {
+    const ALPHA = 2.6; // Phrase command natural angular frequency (s^-1)
+    const BETA = 20.0; // Accent command natural angular frequency (s^-1)
+    const GAMMA = 0.92;
+    const lnFb = Math.log(Math.max(55, baseF0 * (1 - 0.14 * intonationScale)));
+
+    const phraseCmds: Array<{ t0: number; ap: number }> = [];
+    const accentCmds: Array<{ t1: number; t2: number; aa: number }> = [];
+    const questionBoosts: Array<{ startSec: number; endSec: number; amp: number }> = [];
+
+    let catathesisGain = 1.0;
+    for (let pIdx = 0; pIdx < accentPhrases.length; pIdx++) {
+      const phrase = accentPhrases[pIdx];
+      if (phrase.moras.length === 0) continue;
+
+      const pStartSec = phrase.moras[0].startTimeMs / 1000;
+      const pEndSec = phrase.moras[phrase.moras.length - 1].endTimeMs / 1000;
+      const prevPaused = pIdx === 0 || accentPhrases[pIdx - 1].pauseAfter;
+
+      if (prevPaused) {
+        catathesisGain = 1.0;
+        const ap = (pIdx === 0 ? 0.30 : 0.24) * intonationScale;
+        phraseCmds.push({ t0: Math.max(0, pStartSec - 0.12), ap });
+      } else {
+        // Minor phrase reset within breath group
+        phraseCmds.push({ t0: Math.max(0, pStartSec - 0.08), ap: 0.11 * intonationScale * catathesisGain });
+      }
+
+      // Find contiguous high-pitch span [firstHigh .. lastHigh]
+      let firstHigh = -1;
+      let lastHigh = -1;
+      for (let m = 0; m < phrase.moras.length; m++) {
+        if (phrase.moras[m].pitchHigh) {
+          if (firstHigh === -1) firstHigh = m;
+          lastHigh = m;
+        }
+      }
+
+      if (firstHigh !== -1 && lastHigh !== -1) {
+        const t1 = Math.max(0, phrase.moras[firstHigh].startTimeMs / 1000 - 0.035);
+        // For accented phrases, release accent command slightly before the end of nucleus mora
+        const isAccented = phrase.accent > 0 && phrase.accent <= phrase.moras.length;
+        const t2 = isAccented
+          ? Math.max(t1 + 0.03, phrase.moras[lastHigh].endTimeMs / 1000 - 0.025)
+          : pEndSec;
+        const aa = (isAccented ? 0.27 : 0.20) * intonationScale * catathesisGain;
+        accentCmds.push({ t1, t2, aa });
+      }
+
+      // Catathesis (Japanese downstep): accented phrase lowers pitch range of following phrases
+      if (phrase.accent > 0) {
+        catathesisGain = Math.max(0.54, catathesisGain * 0.74);
+      }
+
+      const isLastPhrase = pIdx === accentPhrases.length - 1;
+      const isQ = phrase.isInterrogative || (isLastPhrase && inputPlan.isInterrogative);
+      if (isQ) {
+        const lastMora = phrase.moras[phrase.moras.length - 1];
+        questionBoosts.push({
+          startSec: lastMora.startTimeMs / 1000,
+          endSec: Math.max(lastMora.startTimeMs / 1000 + 0.04, lastMora.endTimeMs / 1000),
+          amp: 0.30 * Math.max(0.45, intonationScale),
+        });
+      }
+    }
+
+    const gp = (tau: number): number => (tau <= 0 ? 0 : ALPHA * ALPHA * tau * Math.exp(-ALPHA * tau));
+    const ga = (tau: number): number =>
+      tau <= 0 ? 0 : Math.min(GAMMA, 1 - (1 + BETA * tau) * Math.exp(-BETA * tau));
+
+    const evalFujisakiHz = (timeMs: number): number => {
+      const t = timeMs / 1000;
+      let lnF0 = lnFb;
+      for (const cmd of phraseCmds) {
+        lnF0 += cmd.ap * gp(t - cmd.t0);
+      }
+      for (const cmd of accentCmds) {
+        lnF0 += cmd.aa * (ga(t - cmd.t1) - ga(t - cmd.t2));
+      }
+      for (const qb of questionBoosts) {
+        if (t > qb.startSec) {
+          const u = Math.min(1, (t - qb.startSec) / (qb.endSec - qb.startSec));
+          lnF0 += qb.amp * u * u;
+        }
+      }
+      return Math.max(55, Math.min(580, Math.exp(lnF0)));
+    };
+
+    // Apply smooth Fujisaki F0 to every phoneme event (preserving vowel microprosody)
+    for (const ev of allPhonemes) {
+      if (ev.symbol === 'sil' || ev.symbol === 'pau') continue;
+      let fStart = evalFujisakiHz(ev.startTimeMs);
+      const fEnd = evalFujisakiHz(ev.endTimeMs);
+
+      if (enableMicroprosody && !ev.devoiced && ev.moraIndex >= 0) {
+        const mora = accentPhrases[ev.phraseIndex]?.moras[ev.moraIndex];
+        if (mora && mora.vowel === ev.symbol && mora.consonant) {
+          if (VOICELESS_CONSONANTS.has(mora.consonant)) {
+            fStart = Math.min(600, fStart * (1 + 0.055 * Math.max(0.3, intonationScale)));
+          } else if (VOICED_OBSTRUENTS.has(mora.consonant)) {
+            fStart = Math.max(55, fStart * (1 - 0.032 * Math.max(0.3, intonationScale)));
+          }
+        }
+      }
+
+      ev.f0Start = Math.round(fStart * 10) / 10;
+      ev.f0End = Math.round(fEnd * 10) / 10;
+    }
+
+    // Update mora center F0 and build smooth 20ms-sampled f0Curve
+    for (const phrase of accentPhrases) {
+      for (const mora of phrase.moras) {
+        const midMs = (mora.startTimeMs + mora.endTimeMs) * 0.5;
+        mora.f0Hz = Math.round(evalFujisakiHz(midMs) * 10) / 10;
+      }
+    }
+
+    f0Curve.length = 0;
+    const totalMs = Math.max(20, cursorMs);
+    for (let tMs = 25; tMs <= totalMs; tMs += 20) {
+      f0Curve.push({ timeMs: tMs, f0Hz: Math.round(evalFujisakiHz(tMs) * 10) / 10 });
     }
   }
 

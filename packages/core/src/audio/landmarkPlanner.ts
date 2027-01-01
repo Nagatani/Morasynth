@@ -174,10 +174,23 @@ export function buildParadigmBFrames(
       let nasalZeroDepth = 0;
       let oq = baseOq;
 
-      if (spec.category === 'pause' || spec.category === 'sokuon') {
+      if (spec.category === 'pause') {
         voicing = 0;
         aspiration = 0;
         aperiodicity = 0;
+      } else if (spec.category === 'sokuon') {
+        // Geminate /q/: before fricatives (s/sh/f/h), smoothly pre-extend frication on second half
+        voicing = 0;
+        aspiration = 0;
+        aperiodicity = 0;
+        const nextEvForQ = sIdx < spans.length - 1 ? spans[sIdx + 1].ev : null;
+        if (
+          nextEvForQ &&
+          (nextEvForQ.symbol === 's' || nextEvForQ.symbol === 'sh' || nextEvForQ.symbol === 'f' || nextEvForQ.symbol === 'h') &&
+          pos > 0.45
+        ) {
+          fricGain = 0.14 * ((pos - 0.45) / 0.55);
+        }
       } else if (spec.category === 'vowel' && ev.devoiced) {
         voicing = 0;
         aspiration = 0.34;
@@ -239,12 +252,21 @@ export function buildParadigmBFrames(
           aspiration = 0.10;
         }
       } else if (spec.category === 'nasal' || spec.category === 'moraic_nasal') {
-        // Sharp Nasal Landmark: steady low-F1 murmur + deep zero -> ABRUPT 5ms oral release!
+        // Sharp Nasal Landmark with /N/ place assimilation ([m]/[n]/[ŋ]/[ɴ]) -> abrupt 5ms oral release
+        const nextEvN = sIdx < spans.length - 1 ? spans[sIdx + 1].ev : null;
+        let nZero = nasalHz;
+        if (ev.symbol === 'N') {
+          const ns = nextEvN?.symbol;
+          if (ns === 'p' || ns === 'b' || ns === 'm' || ns === 'py' || ns === 'by' || ns === 'my') nZero = 950;
+          else if (ns === 'k' || ns === 'g' || ns === 'ky' || ns === 'gy') nZero = 1650;
+          else if (ns === 't' || ns === 'd' || ns === 'n' || ns === 's' || ns === 'z' || ns === 'r' || ns === 'ts' || ns === 'ch' || ns === 'j') nZero = 1350;
+          else nZero = 1100;
+        }
         f[0] = 265 * shift;
         bw[0] = 75 / qScale;
         bw[1] = 220 / qScale;
         bw[2] = 260 / qScale;
-        nasalZeroHz = nasalHz * shift;
+        nasalZeroHz = nZero * shift;
         nasalZeroDepth = k === numFrames - 1 ? 0.25 : 0.94; // Abrupt release on final 5ms frame!
         voicing = 0.78 * voicedMaster;
         aperiodicity = 0.04;
@@ -267,7 +289,11 @@ export function buildParadigmBFrames(
       }
 
       let burstFreq = spec.noiseFreq ?? 3600;
-      if (ev.symbol === 'k' || ev.symbol === 'g' || ev.symbol === 'ky' || ev.symbol === 'gy') {
+      if (ev.symbol === 'h' || ev.symbol === 'hy') {
+        if (ev.symbol === 'hy' || nextVowel === 'i') burstFreq = 3200;
+        else if (nextVowel === 'u') burstFreq = 1650;
+        else burstFreq = 2200;
+      } else if (ev.symbol === 'k' || ev.symbol === 'g' || ev.symbol === 'ky' || ev.symbol === 'gy') {
         if (ev.symbol === 'ky' || ev.symbol === 'gy' || nextVowel === 'i' || nextVowel === 'e') {
           burstFreq = 2850;
         } else if (nextVowel === 'o' || nextVowel === 'u') {

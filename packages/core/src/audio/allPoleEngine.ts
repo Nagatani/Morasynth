@@ -39,7 +39,33 @@ function isNasalPhoneme(sym: PhonemeSymbol | undefined): boolean {
   return sym === 'm' || sym === 'my' || sym === 'n' || sym === 'ny' || sym === 'N';
 }
 
+function getAssimilatedNasalZero(sym: PhonemeSymbol, nextSym: PhonemeSymbol | undefined): number {
+  if (sym !== 'N') return NASAL_ZERO_MAP[sym] ?? 0;
+  // Moraic nasal /N/ place assimilation to following consonant
+  if (!nextSym || nextSym === 'pau' || nextSym === 'sil') return 1100; // uvular [ɴ]
+  if (nextSym === 'p' || nextSym === 'b' || nextSym === 'm' || nextSym === 'py' || nextSym === 'by' || nextSym === 'my') {
+    return 950; // bilabial [m]
+  }
+  if (nextSym === 'k' || nextSym === 'g' || nextSym === 'ky' || nextSym === 'gy') {
+    return 1650; // velar [ŋ]
+  }
+  if (
+    nextSym === 't' || nextSym === 'd' || nextSym === 'n' || nextSym === 'ny' ||
+    nextSym === 's' || nextSym === 'z' || nextSym === 'r' || nextSym === 'ry' ||
+    nextSym === 'ts' || nextSym === 'ch' || nextSym === 'j'
+  ) {
+    return 1350; // alveolar [n]
+  }
+  return 1120;
+}
+
 function getVelarBurstFreq(sym: PhonemeSymbol, nextSym: PhonemeSymbol | undefined, baseFreq: number): number {
+  if (sym === 'h' || sym === 'hy') {
+    // Japanese /h/ allophones: [ç] before i, [ɸ] before u, glottal [h] elsewhere
+    if (sym === 'hy' || nextSym === 'i') return 3200;
+    if (nextSym === 'u') return 1650;
+    return 2200;
+  }
   if (sym !== 'k' && sym !== 'g' && sym !== 'ky' && sym !== 'gy') return baseFreq;
   if (sym === 'ky' || sym === 'gy' || nextSym === 'i' || nextSym === 'e') return 2850;
   if (nextSym === 'o' || nextSym === 'u') return 1550;
@@ -100,7 +126,8 @@ export function buildParadigmAFrames(
     const targetEnd = Math.max(emittedFrames + 1, Math.round(accMs / FRAME_STEP_MS));
     const numFrames = targetEnd - emittedFrames;
     emittedFrames = targetEnd;
-    const nasalHz = NASAL_ZERO_MAP[ev.symbol] ?? 0;
+    const nextSymForN = i < phonemes.length - 1 ? phonemes[i + 1].symbol : undefined;
+    const nasalHz = getAssimilatedNasalZero(ev.symbol, nextSymForN);
 
     for (let k = 0; k < numFrames; k++) {
       const pos = numFrames > 1 ? k / (numFrames - 1) : 0;

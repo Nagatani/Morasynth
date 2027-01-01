@@ -70,6 +70,55 @@ function lookupAccent(surface: string, readingHira: string, pos: string, moraCou
   return 0;
 }
 
+const DEACCENTING_SUFFIXES = new Set(['的', '性', '化', '風', '語', '系', '型', '式', '用', '製', '産']);
+
+function isCompoundNounMergeable(prev: MorphToken, next: MorphToken, currentTokens: MorphToken[]): boolean {
+  if (prev.pos !== '名詞' || next.pos !== '名詞') return false;
+  if (prev.posDetail1 === '代名詞' || next.posDetail1 === '代名詞') return false;
+  if (prev.posDetail1 === '数' || next.posDetail1 === '数') return false;
+  if (prev.posDetail1 === '非自立' || next.posDetail1 === '非自立') return false;
+  // Do not merge if either token is an explicit homophone entry in accentDict (e.g. 橋/端/箸)
+  if (prev.surface in WORD_ACCENTS && next.surface in WORD_ACCENTS) return false;
+  const curMoras = readingToMoras(
+    currentTokens.map((t) => hiraganaToKatakana(t.reading)).join('')
+  ).length;
+  const nextMoras = readingToMoras(hiraganaToKatakana(next.reading)).length;
+  return curMoras + nextMoras <= 7;
+}
+
+function estimateCompoundNounAccent(tokens: MorphToken[]): number | null {
+  const nouns = tokens.filter((t) => t.pos === '名詞' && t.posDetail1 !== '接尾');
+  if (nouns.length < 2) return null;
+
+  // Kubozono / McCawley Tokyo Japanese compound noun accent rule
+  const lastNoun = nouns[nouns.length - 1];
+  const n2Kata = hiraganaToKatakana(lastNoun.reading).replace(/[^ァ-ヴーッン]/g, '');
+  const n2Moras = readingToMoras(n2Kata).length;
+  const n2Hira = katakanaToHiragana(n2Kata);
+
+  let n1Moras = 0;
+  for (let i = 0; i < nouns.length - 1; i++) {
+    n1Moras += readingToMoras(
+      hiraganaToKatakana(nouns[i].reading).replace(/[^ァ-ヴーッン]/g, '')
+    ).length;
+  }
+  if (n1Moras === 0 || n2Moras === 0) return null;
+
+  if (DEACCENTING_SUFFIXES.has(lastNoun.surface)) {
+    return 0;
+  }
+  if (n2Moras <= 2) {
+    // Short N2 (1-2 moras): accent falls on final mora of N1
+    return n1Moras;
+  }
+  // Long N2 (3+ moras): preserve N2 non-final accent, else place on first mora of N2
+  const n2Acc = lookupAccent(lastNoun.surface, n2Hira, lastNoun.pos, n2Moras);
+  if (n2Acc > 0 && n2Acc < n2Moras) {
+    return n1Moras + n2Acc;
+  }
+  return n1Moras + 1;
+}
+
 function katakanaToHiragana(str: string): string {
   return str.replace(/[\u30A1-\u30F6]/g, (ch) =>
     String.fromCharCode(ch.charCodeAt(0) - 0x60)
@@ -128,25 +177,38 @@ export function buildUtterancePlanFromTokens(
     } else if (fullHira in WORD_ACCENTS) {
       accent = WORD_ACCENTS[fullHira];
     } else {
-      const head = currentTokens[0];
-      const headReadingKata = hiraganaToKatakana(head.reading).replace(/[^ァ-ヴーッン]/g, '');
-      const headMoras = readingToMoras(headReadingKata);
-      const headHira = katakanaToHiragana(headReadingKata);
-      accent = lookupAccent(head.surface, headHira, head.pos, headMoras.length);
+      const compoundAcc = estimateCompoundNounAccent(currentTokens);
+      if (compoundAcc !== null) {
+        accent = compoundAcc;
+      } else {
+        const head = currentTokens[0];
+        const headReadingKata = hiraganaToKatakana(head.reading).replace(/[^ァ-ヴーッン]/g, '');
+        const headMoras = readingToMoras(headReadingKata);
+        const headHira = katakanaToHiragana(headReadingKata);
+        accent = lookupAccent(head.surface, headHira, head.pos, headMoras.length);
+      }
 
-      // Special case: if head is heiban (0) and followed by です/ます, place accent before す
+      // Auxiliary & particle accent binding rules (ます/ました/ません/から/まで)
       if (accent === 0 && currentTokens.length > 1) {
-        const aux = currentTokens.find((t) => t.surface === 'です' || t.surface === 'ます');
-        if (aux && moras.length >= 2) {
-          // Keep heiban or gentle drop at aux depending on phrase length
-          const auxIdx = currentTokens.indexOf(aux);
+        const auxIdx = currentTokens.findIndex(
+          (t) =>
+            t.surface === 'ます' ||
+            t.surface === 'まし' ||
+            t.surface === 'ませ' ||
+            t.surface === 'から' ||
+            t.surface === 'まで'
+        );
+        if (auxIdx > 0 && moras.length >= 2) {
           const morasBeforeAux = readingToMoras(
             currentTokens
               .slice(0, auxIdx)
               .map((t) => hiraganaToKatakana(t.reading))
               .join('')
           ).length;
-          if (aux.surface === 'ます') {
+          const auxSurf = currentTokens[auxIdx].surface;
+          if (auxSurf === 'ます' || auxSurf === 'まし' || auxSurf === 'ませ') {
+            accent = morasBeforeAux + 1;
+          } else if (auxSurf === 'から' || auxSurf === 'まで') {
             accent = morasBeforeAux + 1;
           }
         }
@@ -180,9 +242,9 @@ export function buildUtterancePlanFromTokens(
 
     // Start a new accent phrase when encountering a new content word after an existing phrase
     if (currentTokens.length > 0 && !isAttachedToken(token)) {
-      // Merge consecutive nouns/prefixes only if the previous token was a prefix (接頭詞)
+      // Merge prefixes (接頭詞) and compound nouns (複合名詞) into a single accent phrase
       const prev = currentTokens[currentTokens.length - 1];
-      if (prev.pos !== '接頭詞') {
+      if (prev.pos !== '接頭詞' && !isCompoundNounMergeable(prev, token, currentTokens)) {
         flushPhrase(false, 120, false);
       }
     }
