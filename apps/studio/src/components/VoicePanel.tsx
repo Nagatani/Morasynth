@@ -100,9 +100,9 @@ export function VoicePanel({
         min={60}
         max={400}
         step={1}
+        resetValue={VOICE_PRESETS.female.params.pitch}
         formatValue={(v) => `${Math.round(v)} Hz`}
         onValueChange={(v) => onChangeParam('pitch', v)}
-        onDoubleClick={() => onChangeParam('pitch', VOICE_PRESETS.female.params.pitch)}
       />
       <Slider
         size="sm"
@@ -111,9 +111,9 @@ export function VoicePanel({
         min={0.6}
         max={1.6}
         step={0.01}
+        resetValue={1.0}
         formatValue={(v) => `${v.toFixed(2)}x`}
         onValueChange={(v) => onChangeParam('formantShift', v)}
-        onDoubleClick={() => onChangeParam('formantShift', 1.0)}
       />
       <Slider
         size="sm"
@@ -122,9 +122,9 @@ export function VoicePanel({
         min={0.5}
         max={2.0}
         step={0.02}
+        resetValue={1.0}
         formatValue={(v) => `${v.toFixed(2)}x`}
         onValueChange={(v) => onChangeParam('speed', v)}
-        onDoubleClick={() => onChangeParam('speed', 1.0)}
       />
       <Slider
         size="sm"
@@ -133,9 +133,9 @@ export function VoicePanel({
         min={0}
         max={150}
         step={1}
+        resetValue={100}
         formatValue={(v) => `${Math.round(v)}%`}
         onValueChange={(v) => onChangeParam('intonation', v)}
-        onDoubleClick={() => onChangeParam('intonation', 100)}
       />
       <Slider
         size="sm"
@@ -144,9 +144,9 @@ export function VoicePanel({
         min={0.2}
         max={3.0}
         step={0.05}
+        resetValue={1.0}
         formatValue={(v) => `${v.toFixed(2)}x`}
         onValueChange={(v) => onChangeParam('pauseScale', v)}
-        onDoubleClick={() => onChangeParam('pauseScale', 1.0)}
       />
       <Slider
         size="sm"
@@ -155,9 +155,9 @@ export function VoicePanel({
         min={0}
         max={1}
         step={0.01}
+        resetValue={0.85}
         formatValue={(v) => `${Math.round(v * 100)}%`}
         onValueChange={(v) => onChangeParam('volume', v)}
-        onDoubleClick={() => onChangeParam('volume', 0.85)}
       />
     </div>
   );
@@ -171,9 +171,9 @@ export function VoicePanel({
         min={0}
         max={1}
         step={0.01}
+        resetValue={0.55}
         formatValue={(v) => `${Math.round(v * 100)}%`}
         onValueChange={(v) => onChangeParam('spectralTilt', v)}
-        onDoubleClick={() => onChangeParam('spectralTilt', 0.55)}
       />
       <Slider
         size="sm"
@@ -182,9 +182,9 @@ export function VoicePanel({
         min={0}
         max={1}
         step={0.01}
+        resetValue={0.12}
         formatValue={(v) => `${Math.round(v * 100)}%`}
         onValueChange={(v) => onChangeParam('breathiness', v)}
-        onDoubleClick={() => onChangeParam('breathiness', 0.12)}
       />
       <Slider
         size="sm"
@@ -193,9 +193,9 @@ export function VoicePanel({
         min={0}
         max={1}
         step={0.01}
+        resetValue={0.1}
         formatValue={(v) => `${Math.round(v * 100)}%`}
         onValueChange={(v) => onChangeParam('jitter', v)}
-        onDoubleClick={() => onChangeParam('jitter', 0.1)}
       />
       <Slider
         size="sm"
@@ -204,9 +204,9 @@ export function VoicePanel({
         min={0}
         max={1}
         step={0.01}
+        resetValue={0.08}
         formatValue={(v) => `${Math.round(v * 100)}%`}
         onValueChange={(v) => onChangeParam('shimmer', v)}
-        onDoubleClick={() => onChangeParam('shimmer', 0.08)}
       />
       <Slider
         size="sm"
@@ -215,9 +215,9 @@ export function VoicePanel({
         min={0}
         max={1}
         step={0.01}
+        resetValue={0.06}
         formatValue={(v) => `${Math.round(v * 100)}%`}
         onValueChange={(v) => onChangeParam('vibratoDepth', v)}
-        onDoubleClick={() => onChangeParam('vibratoDepth', 0.06)}
       />
       <Slider
         size="sm"
@@ -226,9 +226,9 @@ export function VoicePanel({
         min={1}
         max={10}
         step={0.1}
+        resetValue={5.2}
         formatValue={(v) => `${v.toFixed(1)} Hz`}
         onValueChange={(v) => onChangeParam('vibratoRate', v)}
-        onDoubleClick={() => onChangeParam('vibratoRate', 5.2)}
       />
       <Slider
         size="sm"
@@ -237,9 +237,9 @@ export function VoicePanel({
         min={0.5}
         max={2.5}
         step={0.05}
+        resetValue={1.0}
         formatValue={(v) => `${v.toFixed(2)}x`}
         onValueChange={(v) => onChangeParam('formantQ', v)}
-        onDoubleClick={() => onChangeParam('formantQ', 1.0)}
       />
       <Slider
         size="sm"
@@ -248,9 +248,9 @@ export function VoicePanel({
         min={0}
         max={1}
         step={0.01}
+        resetValue={0.55}
         formatValue={(v) => `${Math.round(v * 100)}%`}
         onValueChange={(v) => onChangeParam('coarticulation', v)}
-        onDoubleClick={() => onChangeParam('coarticulation', 0.55)}
       />
     </div>
   );
@@ -271,7 +271,7 @@ export function VoicePanel({
           leadingIcon={<Icon of={RotateCcwIcon} />}
           onClick={() => {
             onResetVowelFormants();
-            toast({ variant: 'neutral', title: '母音フォルマントを初期化しました' });
+            toast({ variant: 'info', title: '母音フォルマントを初期化しました' });
           }}
         >
           初期化
@@ -289,11 +289,9 @@ export function VoicePanel({
         min={180}
         max={1100}
         step={5}
+        resetValue={DEFAULT_VOWEL_FORMANTS[selectedVowel].f1}
         formatValue={(v) => `${Math.round(v)} Hz`}
         onValueChange={(val) => onChangeVowelFormant(selectedVowel, 'f1', val)}
-        onDoubleClick={() =>
-          onChangeVowelFormant(selectedVowel, 'f1', DEFAULT_VOWEL_FORMANTS[selectedVowel].f1)
-        }
       />
       <Slider
         size="sm"
@@ -302,11 +300,9 @@ export function VoicePanel({
         min={600}
         max={2900}
         step={10}
+        resetValue={DEFAULT_VOWEL_FORMANTS[selectedVowel].f2}
         formatValue={(v) => `${Math.round(v)} Hz`}
         onValueChange={(val) => onChangeVowelFormant(selectedVowel, 'f2', val)}
-        onDoubleClick={() =>
-          onChangeVowelFormant(selectedVowel, 'f2', DEFAULT_VOWEL_FORMANTS[selectedVowel].f2)
-        }
       />
       <Slider
         size="sm"
@@ -315,11 +311,9 @@ export function VoicePanel({
         min={1800}
         max={3600}
         step={10}
+        resetValue={DEFAULT_VOWEL_FORMANTS[selectedVowel].f3}
         formatValue={(v) => `${Math.round(v)} Hz`}
         onValueChange={(val) => onChangeVowelFormant(selectedVowel, 'f3', val)}
-        onDoubleClick={() =>
-          onChangeVowelFormant(selectedVowel, 'f3', DEFAULT_VOWEL_FORMANTS[selectedVowel].f3)
-        }
       />
     </div>
   );

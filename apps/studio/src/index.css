@@ -16,11 +16,6 @@
   color: var(--tl-text);
 }
 
-/* Workaround until Letforge Card.module.css adds flex-wrap: wrap on .header */
-.studio-shell section > header {
-  flex-wrap: wrap;
-}
-
 .studio-header {
   position: sticky;
   top: 0;

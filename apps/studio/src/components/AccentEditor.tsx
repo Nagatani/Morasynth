@@ -234,9 +234,9 @@ export function AccentEditor({
                 {!isLast && (
                   <IconButton
                     size="sm"
-                    variant={phrase.pauseAfter ? 'secondary' : 'ghost'}
-                    label={phrase.pauseAfter ? '句間ポーズ: ON' : '句間ポーズ: OFF'}
-                    aria-pressed={phrase.pauseAfter}
+                    variant="outline"
+                    pressed={phrase.pauseAfter}
+                    label="句間ポーズ"
                     icon={<Icon of={PauseIcon} />}
                     onClick={() => handleTogglePause(pIdx)}
                   />

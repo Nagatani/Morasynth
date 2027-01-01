@@ -258,7 +258,7 @@ export function App() {
       setSynthesisMode(next);
       tts.setSynthesisMode(next);
       toast({
-        variant: 'neutral',
+        variant: 'info',
         title: enabled
           ? '調音合成（AudioWorklet 声道物理モデル）を ON にしました'
           : 'フォルマント合成（標準）に切り替えました',
@@ -465,12 +465,12 @@ export function App() {
                     停止
                   </Button>
                   <Button
-                    variant={loopEnabled ? 'secondary' : 'ghost'}
+                    variant="outline"
+                    pressed={loopEnabled}
                     leadingIcon={<Icon of={RepeatIcon} />}
-                    aria-pressed={loopEnabled}
                     onClick={() => setLoopEnabled((v) => !v)}
                   >
-                    ループ {loopEnabled ? 'ON' : 'OFF'}
+                    ループ
                   </Button>
                 </div>
 
