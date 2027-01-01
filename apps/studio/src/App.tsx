@@ -26,6 +26,7 @@ import {
   PlayIcon,
   ProgressBar,
   RepeatIcon,
+  Select,
   SparklesIcon,
   StopIcon,
   Switch,
@@ -51,6 +52,52 @@ const SAMPLE_SENTENCES = [
   'すもももももももものうち',
 ];
 
+const SYNTHESIS_MODE_OPTIONS: Array<{
+  value: SynthesisMode;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: 'allpole',
+    label: 'A: 真の全極共振器＋ピッチ同期ノイズ',
+    description: 'AudioWorklet 5段全極カスケード＋声門開大同期ノイズ',
+  },
+  {
+    value: 'landmark',
+    label: 'B: 母音基底＋音響ランドマーク重畳',
+    description: '滑らかな母音背景に鋭い破裂・鼻音急開放・弾き音を重畳',
+  },
+  {
+    value: 'ddsp',
+    label: 'C: 軽量ニューラル軌道制御 (DDSP)',
+    description: '文脈ゲート付きRNN軌道予測＋全極DSP合成器',
+  },
+  {
+    value: 'template',
+    label: 'D: 実測音声学 CV テンプレート',
+    description: '東京日本語の5点非線形CV遷移＋帯域非周期性曲線',
+  },
+  {
+    value: 'articulatory',
+    label: '調音合成 (Kelly-Lochbaum 声道管)',
+    description: 'AudioWorklet 22段口腔＋12段鼻腔の1D物理散乱モデル',
+  },
+  {
+    value: 'formant',
+    label: '標準フォルマント合成 (Web Audio Biquad)',
+    description: '標準 BiquadFilterNode 構成（改良ラボの6項目に対応）',
+  },
+];
+
+const VALID_MODES = new Set<SynthesisMode>([
+  'formant',
+  'articulatory',
+  'allpole',
+  'landmark',
+  'ddsp',
+  'template',
+]);
+
 function loadSavedState(): {
   params: VoiceParams;
   presetId: VoicePresetId | 'custom';
@@ -65,7 +112,7 @@ function loadSavedState(): {
       return {
         params: { ...VOICE_PRESETS.female.params, ...(parsed.params ?? {}) },
         presetId: parsed.presetId ?? 'custom',
-        synthesisMode: parsed.synthesisMode === 'articulatory' ? 'articulatory' : 'formant',
+        synthesisMode: VALID_MODES.has(parsed.synthesisMode) ? parsed.synthesisMode : 'landmark',
         enhancements: { ...DEFAULT_FORMANT_ENHANCEMENTS, ...(parsed.enhancements ?? {}) },
         vowelFormants: {
           a: { ...DEFAULT_VOWEL_FORMANTS.a, ...(parsed.vowelFormants?.a ?? {}) },
@@ -82,7 +129,7 @@ function loadSavedState(): {
   return {
     params: { ...VOICE_PRESETS.female.params },
     presetId: 'female',
-    synthesisMode: 'formant',
+    synthesisMode: 'landmark',
     enhancements: { ...DEFAULT_FORMANT_ENHANCEMENTS },
     vowelFormants: structuredClone(DEFAULT_VOWEL_FORMANTS),
   };
@@ -269,16 +316,14 @@ export function App() {
     [tts]
   );
 
-  const handleToggleArticulatory = useCallback(
-    (enabled: boolean) => {
-      const next: SynthesisMode = enabled ? 'articulatory' : 'formant';
+  const handleSelectSynthesisMode = useCallback(
+    (next: SynthesisMode) => {
       setSynthesisMode(next);
       tts.setSynthesisMode(next);
+      const meta = SYNTHESIS_MODE_OPTIONS.find((o) => o.value === next);
       toast({
         variant: 'info',
-        title: enabled
-          ? '調音合成（AudioWorklet 声道物理モデル）を ON にしました'
-          : 'フォルマント合成（標準）に切り替えました',
+        title: `合成エンジンを「${meta?.label ?? next}」に切り替えました`,
       });
     },
     [tts, toast]
@@ -418,23 +463,21 @@ export function App() {
           <Card
             title="テキスト入力"
             action={
-              <div className="studio-row">
-                <Badge variant={synthesisMode === 'articulatory' ? 'info' : 'neutral'} size="sm">
-                  {synthesisMode === 'articulatory'
-                    ? 'AudioWorklet 調音合成'
-                    : 'フォルマント合成'}
-                </Badge>
-                <Switch
-                  size="sm"
-                  label="調音合成 (AudioWorklet)"
-                  checked={synthesisMode === 'articulatory'}
-                  onCheckedChange={handleToggleArticulatory}
-                />
-              </div>
+              <Badge variant={synthesisMode === 'formant' ? 'neutral' : 'info'} size="sm">
+                {SYNTHESIS_MODE_OPTIONS.find((o) => o.value === synthesisMode)?.label ?? synthesisMode}
+              </Badge>
             }
             headingLevel={2}
           >
             <div className="studio-stack">
+              <Select
+                label="合成エンジン（6方式の聴き比べ）"
+                size="sm"
+                options={SYNTHESIS_MODE_OPTIONS}
+                value={synthesisMode}
+                onValueChange={(v) => handleSelectSynthesisMode(v as SynthesisMode)}
+              />
+
               <div className="studio-row">
                 <Icon of={SparklesIcon} size={14} />
                 <Text as="span" size="xs" tone="muted">
