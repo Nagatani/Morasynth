@@ -272,7 +272,15 @@ export class AllPoleSynth {
   private prevGlottal = 0;
   private dcState = 0;
   private lpOut = 0;
+  // Piriform fossa anti-resonance notch (~4.4 kHz) state
+  private px1 = 0;
+  private px2 = 0;
+  private py1 = 0;
+  private py2 = 0;
+  // Higher-Pole Correction (HPC) gentle high-shelf (~3.1 kHz) state
+  private hpcY1 = 0;
   private rng = 0x5f3759df;
+  private jitterPink = 0;
   private cycleJitter = 1.0;
   private cycleShimmer = 1.0;
 
@@ -324,6 +332,20 @@ export class AllPoleSynth {
     const lpAlpha = 1 - Math.exp((-2 * Math.PI * 8500) / this.sr);
     const dcAlpha = 1 - Math.exp((-2 * Math.PI * 28) / this.sr);
     const onsetSamples = Math.max(1, Math.floor(this.sr * 0.012));
+
+    // Piriform fossa anti-resonance notch (~4.4 kHz * formantShift, Q=3.6, -10 dB)
+    const pFreq = Math.max(2800, Math.min(this.sr * 0.42, 4400 * Math.max(0.6, Math.min(1.6, params.formantShift))));
+    const pW0 = (2 * Math.PI * pFreq) / this.sr;
+    const pAlpha = Math.sin(pW0) / (2 * 3.6);
+    const pA0 = 1 + pAlpha;
+    const pb0 = 1 / pA0;
+    const pb1 = (-2 * Math.cos(pW0)) / pA0;
+    const pb2 = 1 / pA0;
+    const pa1 = pb1;
+    const pa2 = (1 - pAlpha) / pA0;
+
+    // Higher-Pole Correction (HPC): gentle +2.2 dB emphasis above ~3.1 kHz
+    const hpcCut = 1 - Math.exp((-2 * Math.PI * 3100) / this.sr);
 
     this.snapToTarget(computeFilterTargets(frames[0], this.sr));
 
@@ -387,7 +409,9 @@ export class AllPoleSynth {
         this.phase += dPhase;
         if (this.phase >= 1) {
           this.phase -= 1;
-          this.cycleJitter = 1 + this.nextNoise() * jitAmount;
+          // 1/f (pink) filtered organic cycle jitter + cycle-synchronous shimmer
+          this.jitterPink = 0.65 * this.jitterPink + 0.35 * this.nextNoise();
+          this.cycleJitter = 1 + this.jitterPink * jitAmount * 1.45;
           this.cycleShimmer = Math.max(0.55, 1 + this.nextNoise() * shimAmount);
         }
 
@@ -418,6 +442,19 @@ export class AllPoleSynth {
         this.nx2 = this.nx1;
         this.nx1 = x;
         x = x * (1 - this.nMix) + nasalFiltered * this.nMix;
+
+        // Piriform fossa anti-resonance notch (~4.4 kHz, 68% depth for natural warmth)
+        const py = pb0 * x + pb1 * this.px1 + pb2 * this.px2 - pa1 * this.py1 - pa2 * this.py2;
+        this.px2 = this.px1;
+        this.px1 = x;
+        this.py2 = this.py1;
+        this.py1 = py;
+        x = x * 0.32 + py * 0.68;
+
+        // Higher-Pole Correction (HPC): gentle high-frequency compensation for poles above F5
+        this.hpcY1 += hpcCut * (x - this.hpcY1);
+        const hpcHigh = x - this.hpcY1;
+        x = x + hpcHigh * 0.24;
 
         const fy =
           this.fb0 * white +
@@ -481,11 +518,15 @@ class MorasynthAllPoleProcessor extends AudioWorkletProcessor {
     this.prevGlottal = 0;
     this.dcState = 0;
     this.lpOut = 0;
+    this.px1 = 0; this.px2 = 0; this.py1 = 0; this.py2 = 0;
+    this.hpcY1 = 0;
     this.rng = 0x5f3759df;
+    this.jitterPink = 0;
     this.cycleJitter = 1.0;
     this.cycleShimmer = 1.0;
     this.lpAlpha = 1 - Math.exp((-2 * Math.PI * 8500) / sampleRate);
     this.dcAlpha = 1 - Math.exp((-2 * Math.PI * 28) / sampleRate);
+    this.hpcCut = 1 - Math.exp((-2 * Math.PI * 3100) / sampleRate);
     this.sAlpha = 1 - Math.exp(-1 / (sampleRate * 0.006));
 
     this.mode = 'idle';
@@ -637,6 +678,15 @@ class MorasynthAllPoleProcessor extends AudioWorkletProcessor {
     const vol = p.volume * 0.92;
     const jitAmount = 0.003 + (p.jitter ?? 0.1) * 0.010;
     const shimAmount = 0.012 + (p.shimmer ?? 0.1) * 0.14;
+    const pFreq = Math.max(2800, Math.min(sampleRate * 0.42, 4400 * Math.max(0.6, Math.min(1.6, p.formantShift ?? 1.0))));
+    const pW0 = (2 * Math.PI * pFreq) / sampleRate;
+    const pAlpha = Math.sin(pW0) / (2 * 3.6);
+    const pA0 = 1 + pAlpha;
+    const pb0 = 1 / pA0;
+    const pb1 = (-2 * Math.cos(pW0)) / pA0;
+    const pb2 = 1 / pA0;
+    const pa1 = pb1;
+    const pa2 = (1 - pAlpha) / pA0;
 
     for (let k = 0; k < out.length; k++) {
       if (this.stopping) {
@@ -700,7 +750,8 @@ class MorasynthAllPoleProcessor extends AudioWorkletProcessor {
       this.phase += dPhase;
       if (this.phase >= 1) {
         this.phase -= 1;
-        this.cycleJitter = 1 + this.nextNoise() * jitAmount;
+        this.jitterPink = 0.65 * this.jitterPink + 0.35 * this.nextNoise();
+        this.cycleJitter = 1 + this.jitterPink * jitAmount * 1.45;
         this.cycleShimmer = Math.max(0.55, 1 + this.nextNoise() * shimAmount);
       }
 
@@ -728,6 +779,13 @@ class MorasynthAllPoleProcessor extends AudioWorkletProcessor {
       this.nx2 = this.nx1;
       this.nx1 = x;
       x = x * (1 - this.nMix) + nasalFiltered * this.nMix;
+
+      const py = pb0 * x + pb1 * this.px1 + pb2 * this.px2 - pa1 * this.py1 - pa2 * this.py2;
+      this.px2 = this.px1; this.px1 = x; this.py2 = this.py1; this.py1 = py;
+      x = x * 0.32 + py * 0.68;
+
+      this.hpcY1 += this.hpcCut * (x - this.hpcY1);
+      x = x + (x - this.hpcY1) * 0.24;
 
       const fy = this.fb0 * white + this.fb2 * this.fx2 - this.fa1 * this.fy1 - this.fa2 * this.fy2;
       this.fx2 = this.fx1; this.fx1 = white; this.fy2 = this.fy1; this.fy1 = fy;

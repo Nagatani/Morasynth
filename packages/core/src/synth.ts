@@ -59,6 +59,11 @@ import {
   encodePcmToWav,
 } from './audio/wavEncoder.js';
 import {
+  createVocalPostChain,
+  renderPcmThroughPostChain,
+  type VocalPostChain,
+} from './audio/postChain.js';
+import {
   buildPlanFromKana,
   recomputeProsody as recomputeProsodyPure,
 } from './nlp/phonemeConverter.js';
@@ -108,6 +113,7 @@ export class MorasynthSynth {
   private audioCtx: AudioContext | null = null;
   private ownsAudioContext = false;
   private masterGain: GainNode | null = null;
+  private postChain: VocalPostChain | null = null;
   private analyser: AnalyserNode | null = null;
   private externalDestination: AudioNode | null = null;
 
@@ -182,11 +188,14 @@ export class MorasynthSynth {
     this.masterGain = ctx.createGain();
     this.masterGain.gain.value = 1.0;
 
+    this.postChain = createVocalPostChain(ctx);
+
     this.analyser = ctx.createAnalyser();
     this.analyser.fftSize = 2048;
     this.analyser.smoothingTimeConstant = 0.78;
 
-    this.masterGain.connect(this.analyser);
+    this.masterGain.connect(this.postChain.input);
+    this.postChain.output.connect(this.analyser);
     this.analyser.connect(this.externalDestination ?? ctx.destination);
   }
 
@@ -214,6 +223,7 @@ export class MorasynthSynth {
 
     try {
       this.masterGain?.disconnect();
+      this.postChain?.disconnect();
       this.analyser?.disconnect();
     } catch {
       // Ignore disconnect errors
@@ -223,6 +233,7 @@ export class MorasynthSynth {
     }
     this.audioCtx = null;
     this.masterGain = null;
+    this.postChain = null;
     this.analyser = null;
 
     for (const set of Object.values(this.listeners)) {
@@ -686,20 +697,14 @@ export class MorasynthSynth {
       const { segments, totalDurationSec } = buildArticulatorySegments(plan, speed);
       const synth = new KellyLochbaumSynth(sampleRate);
       const pcm = synth.renderSegments(segments, totalDurationSec, params);
-      const offlineCtx = new OfflineAudioContext(1, Math.max(1, pcm.length), sampleRate);
-      const buffer = offlineCtx.createBuffer(1, pcm.length, sampleRate);
-      buffer.getChannelData(0).set(pcm);
-      return buffer;
+      return renderPcmThroughPostChain(pcm, sampleRate);
     }
 
     if (this.isAllPoleMode()) {
       const frames = this.buildAllPoleModeFrames(plan, params);
       const synth = new AllPoleSynth(sampleRate);
       const pcm = synth.renderFrames(frames, params);
-      const offlineCtx = new OfflineAudioContext(1, Math.max(1, pcm.length), sampleRate);
-      const buffer = offlineCtx.createBuffer(1, Math.max(1, pcm.length), sampleRate);
-      if (pcm.length > 0) buffer.getChannelData(0).set(pcm);
-      return buffer;
+      return renderPcmThroughPostChain(pcm, sampleRate);
     }
 
     const totalSec = Math.max(0.1, plan.totalDurationMs / 1000 / speed + (this.enhancements.roomReverb ? 0.14 : 0.08));
