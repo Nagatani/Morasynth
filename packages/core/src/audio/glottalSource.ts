@@ -18,12 +18,14 @@ export function createGlottalWave(
   const imag = new Float32Array(harmonics + 1);
 
   const tilt = Math.max(0, Math.min(1, spectralTilt));
-  // Exponent controls high-frequency rolloff (smaller exponent = brighter)
-  const rolloffExp = 2.35 - tilt * 1.25;
+  // Combined glottal flow (-12 dB/oct) + lip radiation (+6 dB/oct) yields ~ -6 dB/oct
+  // Exponent ranges from 1.35 (warm/dark) to 0.65 (bright/clear), preserving strong F1-F3 energy
+  const rolloffExp = 1.35 - tilt * 0.7;
 
   for (let k = 1; k <= harmonics; k++) {
-    // Rosenberg-like spectral envelope with gentle open-quotient shaping
-    const amp = Math.pow(k, -rolloffExp) * (1 + 0.15 * Math.sin((k * Math.PI) / 5));
+    // Rosenberg/LF-inspired spectral envelope with slight fundamental balancing
+    const fundBalance = k === 1 ? 0.78 : 1.0;
+    const amp = fundBalance * Math.pow(k, -rolloffExp) * (1 + 0.12 * Math.sin((k * Math.PI) / 5));
     // Slight phase dispersion reduces peak crest factor without altering timbre
     const phase = (k * 0.28) % (Math.PI * 2);
     real[k] = amp * Math.cos(phase);

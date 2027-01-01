@@ -49,6 +49,7 @@ interface SynthGraphNodes {
   formantFilters: BiquadFilterNode[];
   formantGains: GainNode[];
   sumBus: GainNode;
+  makeupGain: GainNode;
   compressor: DynamicsCompressorNode;
   outputGain: GainNode;
   allNodes: AudioNode[];
@@ -139,16 +140,19 @@ function buildSynthGraph(
     allNodes.push(filter, gain);
   }
 
-  // 6. Master output protection (DynamicsCompressorNode prevents resonant clipping)
+  // 6. Makeup gain & master output protection (DynamicsCompressorNode prevents resonant clipping)
+  const makeupGain = ctx.createGain();
+  makeupGain.gain.value = 5.2;
+
   const compressor = ctx.createDynamicsCompressor();
-  compressor.threshold.value = -14;
-  compressor.knee.value = 12;
-  compressor.ratio.value = 6;
-  compressor.attack.value = 0.003;
-  compressor.release.value = 0.12;
+  compressor.threshold.value = -10;
+  compressor.knee.value = 10;
+  compressor.ratio.value = 8;
+  compressor.attack.value = 0.002;
+  compressor.release.value = 0.08;
 
   const outputGain = ctx.createGain();
-  outputGain.gain.value = params.volume * 0.75;
+  outputGain.gain.value = params.volume * 1.15;
 
   // Connect sources & modulators
   glottalOsc.connect(voicedGain);
@@ -167,7 +171,8 @@ function buildSynthGraph(
   shimmerOsc.connect(shimmerGain);
   shimmerGain.connect(sumBus.gain);
 
-  sumBus.connect(compressor);
+  sumBus.connect(makeupGain);
+  makeupGain.connect(compressor);
   compressor.connect(outputGain);
   outputGain.connect(destination);
 
@@ -186,6 +191,7 @@ function buildSynthGraph(
     shimmerOsc,
     shimmerGain,
     sumBus,
+    makeupGain,
     compressor,
     outputGain
   );
@@ -237,6 +243,7 @@ function buildSynthGraph(
     formantFilters,
     formantGains,
     sumBus,
+    makeupGain,
     compressor,
     outputGain,
     allNodes,
@@ -286,7 +293,7 @@ export function scheduleUtterance(
 
   // Whisper factor: when breathiness is very high (e.g. whisper preset), reduce glottal energy
   const voicedMaster = Math.max(0, 1 - Math.max(0, params.breathiness - 0.5) * 1.9);
-  const baseBreathGain = 0.03 + params.breathiness * 0.42;
+  const baseBreathGain = 0.02 + params.breathiness * 0.34;
 
   let cursor = startTime;
   const baseCoartSec = 0.008 + params.coarticulation * 0.032;
@@ -305,7 +312,9 @@ export function scheduleUtterance(
     for (let f = 0; f < NUM_FORMANTS; f++) {
       const targetFreq = clampFreq(spec.formants[f] * params.formantShift, sr);
       const targetQ = computeQ(targetFreq, spec.bandwidths[f], params.formantQ);
-      const targetAmp = spec.amplitudes[f] * 0.85;
+      // Slight high-formant compensation keeps F2/F3 crisp after bandpass attenuation
+      const formantBoost = f === 0 ? 1.0 : f === 1 ? 1.25 : f === 2 ? 1.35 : 1.1;
+      const targetAmp = spec.amplitudes[f] * formantBoost;
 
       if (i === 0) {
         graph.formantFilters[f].frequency.setValueAtTime(targetFreq, segStart);
@@ -363,7 +372,7 @@ export function scheduleUtterance(
       graph.consonantGain.gain.linearRampToValueAtTime(0, segStart + closureFade);
 
       // Burst release phase
-      const burstGain = (spec.noiseGain ?? 0.45) * 0.65;
+      const burstGain = (spec.noiseGain ?? 0.45) * 0.28;
       graph.consonantGain.gain.setValueAtTime(0, closureEnd);
       graph.consonantGain.gain.linearRampToValueAtTime(burstGain, closureEnd + 0.003);
       graph.consonantGain.gain.linearRampToValueAtTime(burstGain * 0.2, burstEnd);
@@ -378,7 +387,7 @@ export function scheduleUtterance(
       }
       graph.breathGain.gain.setValueAtTime(0, closureEnd);
       graph.breathGain.gain.linearRampToValueAtTime(
-        spec.voiced ? baseBreathGain * 0.5 : 0.08,
+        spec.voiced ? baseBreathGain * 0.5 : 0.06,
         segEnd
       );
     } else if (spec.category === 'fricative') {
@@ -388,7 +397,7 @@ export function scheduleUtterance(
       graph.consonantFilter.frequency.setValueAtTime(noiseFreq, segStart);
       graph.consonantFilter.Q.setValueAtTime(spec.noiseQ ?? 2.2, segStart);
 
-      const fGain = (spec.noiseGain ?? 0.45) * 0.6;
+      const fGain = (spec.noiseGain ?? 0.45) * 0.24;
       graph.consonantGain.gain.linearRampToValueAtTime(fGain, segStart + attack);
       graph.consonantGain.gain.setValueAtTime(fGain, Math.max(segStart + attack, segEnd - release));
       graph.consonantGain.gain.linearRampToValueAtTime(0.05, segEnd);
@@ -478,7 +487,7 @@ export class ContinuousVowelVoice {
     // Click-free onset
     this.graph.outputGain.gain.setValueAtTime(0, now);
     this.applyState(true);
-    this.graph.outputGain.gain.linearRampToValueAtTime(params.volume * 0.75, now + 0.015);
+    this.graph.outputGain.gain.linearRampToValueAtTime(params.volume * 1.15, now + 0.015);
   }
 
   public setVowel(vowel: Vowel): void {
@@ -523,19 +532,20 @@ export class ContinuousVowelVoice {
     setParam(this.graph.shimmerGain.gain, 0.06 * p.shimmer);
 
     const voicedMaster = Math.max(0, 1 - Math.max(0, p.breathiness - 0.5) * 1.9);
-    const breathLevel = 0.03 + p.breathiness * 0.42;
+    const breathLevel = 0.02 + p.breathiness * 0.34;
     setParam(this.graph.voicedGain.gain, spec.voiceGain * voicedMaster);
     setParam(this.graph.breathGain.gain, breathLevel);
     setParam(this.graph.consonantGain.gain, 0);
 
     if (!immediate) {
-      setParam(this.graph.outputGain.gain, p.volume * 0.75);
+      setParam(this.graph.outputGain.gain, p.volume * 1.15);
     }
 
     for (let f = 0; f < NUM_FORMANTS; f++) {
       const targetFreq = clampFreq(spec.formants[f] * p.formantShift, sr);
       const targetQ = computeQ(targetFreq, spec.bandwidths[f], p.formantQ);
-      const targetAmp = spec.amplitudes[f] * 0.85;
+      const formantBoost = f === 0 ? 1.0 : f === 1 ? 1.25 : f === 2 ? 1.35 : 1.1;
+      const targetAmp = spec.amplitudes[f] * formantBoost;
       setParam(this.graph.formantFilters[f].frequency, targetFreq);
       setParam(this.graph.formantFilters[f].Q, targetQ);
       setParam(this.graph.formantGains[f].gain, targetAmp);
