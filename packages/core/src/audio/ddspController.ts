@@ -261,8 +261,8 @@ export function buildParadigmCFrames(
       frame.f[2] = Math.max(1500 * shift, frame.f[2] + y[3] * 160 * shift);
       frame.bw[0] = Math.max(35, frame.bw[0] + y[4] * 35);
       frame.bw[1] = Math.max(50, frame.bw[1] + y[5] * 55);
-      frame.openQuotient = Math.max(0.34, Math.min(0.76, frame.openQuotient + y[6] * 0.10));
-      frame.aperiodicity = Math.max(0.03, Math.min(0.65, frame.aperiodicity + y[7] * 0.18));
+      frame.openQuotient = Math.max(0.34, Math.min(0.76, frame.openQuotient + y[6] * 0.08));
+      frame.aperiodicity = Math.max(0.02, Math.min(0.45, frame.aperiodicity + y[7] * 0.09));
     } else if (spec.voiced && spec.category !== 'pause' && spec.category !== 'sokuon') {
       frame.f[1] = Math.max(550 * shift, frame.f[1] + y[2] * 85 * shift);
       frame.f[2] = Math.max(1500 * shift, frame.f[2] + y[3] * 75 * shift);

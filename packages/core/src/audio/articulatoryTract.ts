@@ -10,6 +10,11 @@ export const TRACT_SECTIONS = 22;
 export const NASAL_SECTIONS = 12;
 export const VELUM_INDEX = 10;
 
+function softClip(x: number): number {
+  const x2 = x * x;
+  return x / Math.pow(1 + x2 * x2 * x2, 1 / 6);
+}
+
 export interface ArticulatoryTarget {
   /** 22-section vocal tract diameter profile (glottis=0 .. lips=21), values ~ 0.0 .. 3.5 */
   diameters: number[];
@@ -504,10 +509,19 @@ export class KellyLochbaumSynth {
   private prevTractOut = 0;
   private currTractOut = 0;
   private prevLip = 0;
-  private lpState = 0;
+  private lx1 = 0;
+  private lx2 = 0;
+  private ly1 = 0;
+  private ly2 = 0;
   private hpState = 0;
+  private aspLp = 0;
+  private fricLp = 0;
   private prevRawNoise = 0;
   private rng = 0x5f3759df;
+  private jitterPink = 0;
+  private shimmerPink = 0;
+  private targetJitter = 1.0;
+  private targetShimmer = 1.0;
   private cycleJitter = 1.0;
   private cycleShimmer = 1.0;
 
@@ -612,15 +626,29 @@ export class KellyLochbaumSynth {
     const tilt = Math.max(0, Math.min(1, params.spectralTilt));
     const openQuotient = 0.64 - tilt * 0.16;
     const voicedMaster = Math.max(0, 1 - Math.max(0, params.breathiness - 0.5) * 1.9);
-    const baseBreath = 0.015 + params.breathiness * 0.28;
+    const baseBreath = 0.003 + params.breathiness * 0.22;
     const srScale = 44100 / this.sampleRate;
     const smoothAlpha = Math.max(0.0012, 0.0065 - params.coarticulation * 0.0042) * srScale;
     const gainAlpha = 0.008 * srScale;
-    const lpAlpha = 1 - Math.exp((-2 * Math.PI * 5200) / this.sampleRate);
+    const aspAlpha = 1 - Math.exp((-2 * Math.PI * 3200) / this.sampleRate);
+    const fricAlpha = 1 - Math.exp((-2 * Math.PI * 7500) / this.sampleRate);
+    const modSmooth = 1 - Math.exp(-1 / (this.sampleRate * 0.0025));
     const dcAlpha = 1 - Math.exp((-2 * Math.PI * 28) / this.sampleRate);
-    const jitAmount = 0.003 + params.jitter * 0.010;
-    const shimAmount = 0.012 + params.shimmer * 0.14;
+    const jitAmount = 0.001 + params.jitter * 0.008;
+    const shimAmount = 0.004 + params.shimmer * 0.09;
     const vol = params.volume * 0.85;
+
+    // 2nd-order Butterworth anti-aliasing LPF at 5.2 kHz (matches vocal tract bandwidth, crushes waveguide aliasing)
+    const lpFc = Math.min(5200, this.sampleRate * 0.42);
+    const lpW0 = (2 * Math.PI * lpFc) / this.sampleRate;
+    const lpCos = Math.cos(lpW0);
+    const lpAlpha = Math.sin(lpW0) / Math.SQRT2;
+    const lpA0 = 1 + lpAlpha;
+    const lb0 = ((1 - lpCos) * 0.5) / lpA0;
+    const lb1 = (1 - lpCos) / lpA0;
+    const lb2 = lb0;
+    const la1 = (-2 * lpCos) / lpA0;
+    const la2 = (1 - lpAlpha) / lpA0;
 
     let segIdx = 0;
 
@@ -667,18 +695,22 @@ export class KellyLochbaumSynth {
       this.aspiration += gainAlpha * (tgtAsp - this.aspiration);
       this.frication += gainAlpha * (tgtFric - this.frication);
 
-      // F0 with vibrato and cycle-synchronous micro-jitter
+      // F0 with vibrato and smoothed pink micro-jitter/shimmer
       const baseF0 = seg.f0Start + (seg.f0End - seg.f0Start) * segPos;
       this.vibPhase += (2 * Math.PI * params.vibratoRate) / this.sampleRate;
       const vib = Math.sin(this.vibPhase) * baseF0 * 0.06 * params.vibratoDepth;
+      this.cycleJitter += modSmooth * (this.targetJitter - this.cycleJitter);
+      this.cycleShimmer += modSmooth * (this.targetShimmer - this.cycleShimmer);
       const f0 = Math.max(50, (baseF0 + vib) * this.cycleJitter);
 
-      // Rosenberg-B glottal pulse generator with cycle-synchronous jitter & shimmer
+      // Rosenberg-B glottal pulse generator with smoothed pink jitter & shimmer
       this.glottalPhase += f0 / this.sampleRate;
       if (this.glottalPhase >= 1) {
         this.glottalPhase -= 1;
-        this.cycleJitter = 1 + this.nextNoise() * jitAmount;
-        this.cycleShimmer = Math.max(0.55, 1 + this.nextNoise() * shimAmount);
+        this.jitterPink = 0.65 * this.jitterPink + 0.35 * this.nextNoise();
+        this.shimmerPink = 0.65 * this.shimmerPink + 0.35 * this.nextNoise();
+        this.targetJitter = 1 + this.jitterPink * jitAmount * 1.35;
+        this.targetShimmer = Math.max(0.75, 1 + this.shimmerPink * shimAmount);
       }
 
       let glottal = 0;
@@ -688,12 +720,14 @@ export class KellyLochbaumSynth {
         glottal = Math.sin(Math.PI * Math.pow(x, 0.85)) * (1 - 0.35 * x);
       }
       const rawNoise = this.nextNoise();
-      const hpNoise = rawNoise - this.prevRawNoise;
+      this.aspLp += aspAlpha * (rawNoise - this.aspLp);
+      const hpNoise = rawNoise - 0.6 * this.prevRawNoise;
       this.prevRawNoise = rawNoise;
+      this.fricLp += fricAlpha * (hpNoise - this.fricLp);
 
       const glottalExc =
-        glottal * this.voicing * this.cycleShimmer * 0.85 + rawNoise * this.aspiration * 0.25;
-      const fricExc = hpNoise * this.frication * 0.28;
+        glottal * this.voicing * this.cycleShimmer * 0.85 + this.aspLp * this.aspiration * 0.22;
+      const fricExc = this.fricLp * this.frication * 0.28;
 
       // Sample-rate-invariant vocal tract length scaling via fractional lattice stepping
       this.tractPhase += tractStep;
@@ -704,12 +738,18 @@ export class KellyLochbaumSynth {
       }
       const interp = this.prevTractOut + (this.currTractOut - this.prevTractOut) * this.tractPhase;
 
-      // Sample-rate-invariant warmth low-pass + DC blocker + soft tanh limiter
-      this.lpState += lpAlpha * (interp - this.lpState);
-      const dcBlocked = this.lpState - this.hpState;
+      // 2nd-order Butterworth anti-aliasing LPF + DC blocker + transparent soft-limiter
+      const lpOut =
+        lb0 * interp + lb1 * this.lx1 + lb2 * this.lx2 - la1 * this.ly1 - la2 * this.ly2;
+      this.lx2 = this.lx1;
+      this.lx1 = interp;
+      this.ly2 = this.ly1;
+      this.ly1 = lpOut;
+
+      const dcBlocked = lpOut - this.hpState;
       this.hpState += dcAlpha * dcBlocked;
 
-      output[n] = Math.tanh(dcBlocked * 1.35) * vol;
+      output[n] = softClip(dcBlocked * 1.15) * vol;
     }
 
     return output;

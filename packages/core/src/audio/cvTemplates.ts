@@ -51,7 +51,7 @@ const CV_TEMPLATES: Record<ConsonantClass, CvTemplate> = {
     f1Curve: [0.96, 1.0, 1.0, 0.99, 0.97],
     f2Curve: [0.98, 1.0, 1.0, 1.0, 0.98],
     f3Curve: [1.0, 1.0, 1.0, 1.0, 0.99],
-    apCurve: [0.14, 0.08, 0.07, 0.08, 0.14],
+    apCurve: [0.045, 0.025, 0.022, 0.025, 0.045],
     oqDelta: [0.02, 0.0, 0.0, 0.01, 0.04],
   },
   bilabial_plosive: {
@@ -59,7 +59,7 @@ const CV_TEMPLATES: Record<ConsonantClass, CvTemplate> = {
     f1Curve: [0.48, 0.82, 0.97, 1.0, 0.99],
     f2Curve: [0.72, 0.90, 0.98, 1.0, 1.0],
     f3Curve: [0.88, 0.96, 0.99, 1.0, 1.0],
-    apCurve: [0.28, 0.12, 0.08, 0.08, 0.11],
+    apCurve: [0.11, 0.045, 0.025, 0.025, 0.04],
     oqDelta: [0.05, 0.01, 0.0, 0.0, 0.02],
   },
   alveolar_plosive: {
@@ -67,7 +67,7 @@ const CV_TEMPLATES: Record<ConsonantClass, CvTemplate> = {
     f1Curve: [0.52, 0.84, 0.98, 1.0, 0.99],
     f2Curve: [1.14, 1.05, 1.01, 1.0, 0.99],
     f3Curve: [1.06, 1.02, 1.0, 1.0, 1.0],
-    apCurve: [0.30, 0.13, 0.08, 0.08, 0.11],
+    apCurve: [0.12, 0.05, 0.025, 0.025, 0.04],
     oqDelta: [0.05, 0.01, 0.0, 0.0, 0.02],
   },
   velar_plosive: {
@@ -75,70 +75,70 @@ const CV_TEMPLATES: Record<ConsonantClass, CvTemplate> = {
     f1Curve: [0.50, 0.80, 0.96, 1.0, 0.99],
     f2Curve: [1.08, 1.03, 1.0, 1.0, 0.99],
     f3Curve: [0.91, 0.96, 0.99, 1.0, 1.0],
-    apCurve: [0.32, 0.14, 0.08, 0.08, 0.12],
+    apCurve: [0.13, 0.055, 0.025, 0.025, 0.042],
     oqDelta: [0.06, 0.02, 0.0, 0.0, 0.02],
   },
   sibilant_s: {
     f1Curve: [0.68, 0.90, 0.99, 1.0, 0.98],
     f2Curve: [1.10, 1.03, 1.0, 1.0, 0.99],
     f3Curve: [1.04, 1.01, 1.0, 1.0, 1.0],
-    apCurve: [0.34, 0.15, 0.08, 0.08, 0.12],
+    apCurve: [0.14, 0.06, 0.025, 0.025, 0.042],
     oqDelta: [0.07, 0.02, 0.0, 0.0, 0.03],
   },
   sibilant_sh: {
     f1Curve: [0.64, 0.88, 0.98, 1.0, 0.98],
     f2Curve: [1.18, 1.07, 1.01, 1.0, 0.99],
     f3Curve: [1.07, 1.03, 1.0, 1.0, 1.0],
-    apCurve: [0.34, 0.15, 0.08, 0.08, 0.12],
+    apCurve: [0.14, 0.06, 0.025, 0.025, 0.042],
     oqDelta: [0.07, 0.02, 0.0, 0.0, 0.03],
   },
   affricate: {
     f1Curve: [0.58, 0.86, 0.98, 1.0, 0.98],
     f2Curve: [1.14, 1.05, 1.01, 1.0, 0.99],
     f3Curve: [1.05, 1.02, 1.0, 1.0, 1.0],
-    apCurve: [0.32, 0.14, 0.08, 0.08, 0.12],
+    apCurve: [0.13, 0.055, 0.025, 0.025, 0.042],
     oqDelta: [0.06, 0.02, 0.0, 0.0, 0.02],
   },
   nasal_m: {
     f1Curve: [0.76, 0.94, 1.0, 1.0, 0.99],
     f2Curve: [0.84, 0.95, 0.99, 1.0, 1.0],
     f3Curve: [0.94, 0.98, 1.0, 1.0, 1.0],
-    apCurve: [0.10, 0.07, 0.07, 0.08, 0.12],
+    apCurve: [0.04, 0.025, 0.022, 0.025, 0.04],
     oqDelta: [0.03, 0.01, 0.0, 0.0, 0.02],
   },
   nasal_n: {
     f1Curve: [0.78, 0.95, 1.0, 1.0, 0.99],
     f2Curve: [1.10, 1.03, 1.0, 1.0, 1.0],
     f3Curve: [1.03, 1.01, 1.0, 1.0, 1.0],
-    apCurve: [0.10, 0.07, 0.07, 0.08, 0.12],
+    apCurve: [0.04, 0.025, 0.022, 0.025, 0.04],
     oqDelta: [0.03, 0.01, 0.0, 0.0, 0.02],
   },
   glottal_h: {
     f1Curve: [0.94, 0.99, 1.0, 1.0, 0.98],
     f2Curve: [0.99, 1.0, 1.0, 1.0, 0.99],
     f3Curve: [1.0, 1.0, 1.0, 1.0, 0.99],
-    apCurve: [0.42, 0.18, 0.09, 0.09, 0.14],
+    apCurve: [0.18, 0.075, 0.032, 0.032, 0.05],
     oqDelta: [0.10, 0.04, 0.01, 0.01, 0.03],
   },
   flap_r: {
     f1Curve: [0.74, 0.92, 1.0, 1.0, 0.99],
     f2Curve: [1.05, 1.01, 1.0, 1.0, 1.0],
     f3Curve: [0.85, 0.94, 0.99, 1.0, 1.0],
-    apCurve: [0.14, 0.09, 0.07, 0.08, 0.11],
+    apCurve: [0.055, 0.032, 0.025, 0.025, 0.04],
     oqDelta: [0.02, 0.0, 0.0, 0.0, 0.02],
   },
   glide_y: {
     f1Curve: [0.68, 0.86, 0.97, 1.0, 0.99],
     f2Curve: [1.35, 1.15, 1.03, 1.0, 0.99],
     f3Curve: [1.10, 1.04, 1.01, 1.0, 1.0],
-    apCurve: [0.10, 0.08, 0.07, 0.08, 0.11],
+    apCurve: [0.04, 0.028, 0.022, 0.025, 0.038],
     oqDelta: [0.01, 0.0, 0.0, 0.0, 0.02],
   },
   glide_w: {
     f1Curve: [0.72, 0.88, 0.98, 1.0, 0.99],
     f2Curve: [0.66, 0.84, 0.96, 1.0, 0.99],
     f3Curve: [0.92, 0.97, 0.99, 1.0, 1.0],
-    apCurve: [0.10, 0.08, 0.07, 0.08, 0.11],
+    apCurve: [0.04, 0.028, 0.022, 0.025, 0.038],
     oqDelta: [0.01, 0.0, 0.0, 0.0, 0.02],
   },
 };
@@ -222,7 +222,7 @@ export function buildParadigmDFrames(
   const qScale = Math.max(0.5, Math.min(2.5, params.formantQ));
   const baseOq = 0.60 - params.spectralTilt * 0.18;
   const voicedMaster = Math.max(0, 1 - Math.max(0, params.breathiness - 0.5) * 1.9);
-  const breathBias = params.breathiness * 0.30;
+  const breathBias = params.breathiness * 0.28;
 
   const phonemes = plan.phonemes;
   const frames: AllPoleFrame[] = [];
@@ -267,8 +267,8 @@ export function buildParadigmDFrames(
       ];
 
       let voicing = spec.voiceGain * voicedMaster;
-      let aspiration = 0.014 + breathBias * 0.7;
-      let aperiodicity = 0.08 + breathBias;
+      let aspiration = 0.003 + params.breathiness * 0.24;
+      let aperiodicity = 0.025 + breathBias;
       let fricGain = 0;
       let oq = baseOq;
 

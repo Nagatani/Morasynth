@@ -76,8 +76,8 @@ export function buildParadigmBFrames(
   const qScale = Math.max(0.5, Math.min(2.5, params.formantQ));
   const baseOq = 0.60 - params.spectralTilt * 0.18;
   const voicedMaster = Math.max(0, 1 - Math.max(0, params.breathiness - 0.5) * 1.9);
-  const baseAperiodicity = 0.09 + params.breathiness * 0.34;
-  const baseAsp = 0.014 + params.breathiness * 0.24;
+  const baseAperiodicity = 0.025 + params.breathiness * 0.28;
+  const baseAsp = 0.003 + params.breathiness * 0.24;
 
   const phonemes = plan.phonemes;
   if (phonemes.length === 0) return [];
@@ -227,8 +227,8 @@ export function buildParadigmBFrames(
             f[0] = f[0] * (1 - f1Blend) + f1Target * shift * f1Blend;
             f[1] = f[1] * (1 - decay) + locus.f2 * shift * decay;
             f[2] = f[2] * (1 - 0.72 * decay) + locus.f3 * shift * (0.72 * decay);
-            if (!isGlide) {
-              aperiodicity = Math.min(0.45, baseAperiodicity + 0.14 * decay);
+            if (!isGlide && !prevEv.voiced) {
+              aperiodicity = Math.min(0.32, baseAperiodicity + 0.07 * decay);
             }
           }
         }
@@ -243,12 +243,12 @@ export function buildParadigmBFrames(
           nasalZeroHz = 1150 * shift;
           nasalZeroDepth = nasalBleed * 0.28;
         }
-        // Phrase-end breathing taper
+        // Phrase-end breathing taper (gentle, natural relaxation without harsh rasp)
         const globalPos = gIdx / Math.max(1, totalFrames - 1);
-        if (globalPos > 0.75) {
-          const endAmt = (globalPos - 0.75) / 0.25;
-          aperiodicity += 0.12 * endAmt;
-          oq += 0.08 * endAmt;
+        if (globalPos > 0.78) {
+          const endAmt = (globalPos - 0.78) / 0.22;
+          aperiodicity += 0.045 * endAmt;
+          oq += 0.06 * endAmt;
         }
       } else if (spec.category === 'plosive' || spec.category === 'affricate') {
         // Sharp Plosive Landmark: crisp closure -> 10ms release burst -> rapid VOT
@@ -325,9 +325,9 @@ export function buildParadigmBFrames(
         if (spec.voiced) {
           // Voiced fricative (/z, v/): moderated voice bar + crisp voiced sibilant turbulence
           voicing = spec.voiceGain * (0.68 - 0.24 * env) * voicedMaster;
-          fricGain = (spec.noiseGain ?? 0.34) * 1.25 * (0.45 + 0.55 * env);
-          aperiodicity = Math.min(0.55, baseAperiodicity + 0.22 * env);
-          aspiration = 0.05;
+          fricGain = (spec.noiseGain ?? 0.34) * 1.15 * (0.45 + 0.55 * env);
+          aperiodicity = Math.min(0.35, baseAperiodicity + 0.12 * env);
+          aspiration = 0.03;
         } else {
           voicing = 0;
           fricGain =

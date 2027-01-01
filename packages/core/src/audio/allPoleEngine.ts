@@ -12,6 +12,11 @@ import { getPhonemeSpec } from './phonemeTable.js';
 export const FRAME_STEP_MS = 5;
 const PROCESSOR_NAME = 'morasynth-allpole-processor';
 
+function softClip(x: number): number {
+  const x2 = x * x;
+  return x / Math.pow(1 + x2 * x2 * x2, 1 / 6);
+}
+
 export interface AllPoleFrame {
   f0: number;
   f: [number, number, number, number, number];
@@ -109,8 +114,8 @@ export function buildParadigmAFrames(
   const qScale = Math.max(0.5, Math.min(2.5, params.formantQ));
   const baseOq = 0.62 - params.spectralTilt * 0.18;
   const voicedMaster = Math.max(0, 1 - Math.max(0, params.breathiness - 0.5) * 1.9);
-  const baseAperiodicity = 0.08 + params.breathiness * 0.35;
-  const baseAsp = 0.015 + params.breathiness * 0.25;
+  const baseAperiodicity = 0.025 + params.breathiness * 0.28;
+  const baseAsp = 0.003 + params.breathiness * 0.24;
 
   const frames: AllPoleFrame[] = [];
   const phonemes = plan.phonemes;
@@ -348,10 +353,13 @@ export class AllPoleSynth {
   private phase = 0;
   private vibPhase = 0;
   private dcState = 0;
-  private lpOut = 0;
+  private lpOut1 = 0;
+  private lpOut2 = 0;
   // 3-band noise splitter states for multi-band pitch-synchronous aperiodicity
   private nLoState = 0;
   private nMidState = 0;
+  private nHiLp1 = 0;
+  private nHiLp2 = 0;
   // 2-pole + 1-zero frication zero state
   private prevFricWhite = 0;
   // Piriform fossa anti-resonance notch (~4.4 kHz) state
@@ -363,6 +371,9 @@ export class AllPoleSynth {
   private hpcY1 = 0;
   private rng = 0x5f3759df;
   private jitterPink = 0;
+  private shimmerPink = 0;
+  private targetJitter = 1.0;
+  private targetShimmer = 1.0;
   private cycleJitter = 1.0;
   private cycleShimmer = 1.0;
 
@@ -409,10 +420,11 @@ export class AllPoleSynth {
     const vol = params.volume * 0.92;
     const vibRate = params.vibratoRate;
     const vibDepth = params.vibratoDepth;
-    const jitAmount = 0.003 + params.jitter * 0.010;
-    const shimAmount = 0.012 + params.shimmer * 0.14;
-    const lpAlpha = 1 - Math.exp((-2 * Math.PI * 8500) / this.sr);
+    const jitAmount = 0.001 + params.jitter * 0.008;
+    const shimAmount = 0.004 + params.shimmer * 0.09;
+    const lpAlpha = 1 - Math.exp((-2 * Math.PI * 9000) / this.sr);
     const dcAlpha = 1 - Math.exp((-2 * Math.PI * 28) / this.sr);
+    const modSmooth = 1 - Math.exp(-1 / (this.sr * 0.0025));
     const onsetSamples = Math.max(1, Math.floor(this.sr * 0.012));
 
     // Piriform fossa anti-resonance notch (~4.4 kHz * formantShift, Q=3.6, -10 dB)
@@ -428,9 +440,10 @@ export class AllPoleSynth {
 
     // Higher-Pole Correction (HPC): gentle +2.2 dB emphasis above ~3.1 kHz
     const hpcCut = 1 - Math.exp((-2 * Math.PI * 3100) / this.sr);
-    // 3-band noise crossover cutoffs (1.6 kHz / 3.4 kHz)
+    // 3-band noise crossover cutoffs (1.6 kHz / 3.4 kHz) + 6.2 kHz upper LPF
     const nLoCut = 1 - Math.exp((-2 * Math.PI * 1600) / this.sr);
     const nMidCut = 1 - Math.exp((-2 * Math.PI * 3400) / this.sr);
+    const nHiCut = 1 - Math.exp((-2 * Math.PI * 6200) / this.sr);
 
     this.snapToTarget(computeFilterTargets(frames[0], this.sr));
 
@@ -488,16 +501,19 @@ export class AllPoleSynth {
 
         this.vibPhase += (2 * Math.PI * vibRate) / this.sr;
         const vib = Math.sin(this.vibPhase) * this.curF0 * 0.06 * vibDepth;
+        this.cycleJitter += modSmooth * (this.targetJitter - this.cycleJitter);
+        this.cycleShimmer += modSmooth * (this.targetShimmer - this.cycleShimmer);
         const f0 = Math.max(50, (this.curF0 + vib) * this.cycleJitter);
 
         const dPhase = f0 / this.sr;
         this.phase += dPhase;
         if (this.phase >= 1) {
           this.phase -= 1;
-          // 1/f (pink) filtered organic cycle jitter + cycle-synchronous shimmer
+          // 1/f (pink) filtered organic cycle jitter + smoothed cycle shimmer
           this.jitterPink = 0.65 * this.jitterPink + 0.35 * this.nextNoise();
-          this.cycleJitter = 1 + this.jitterPink * jitAmount * 1.45;
-          this.cycleShimmer = Math.max(0.55, 1 + this.nextNoise() * shimAmount);
+          this.shimmerPink = 0.65 * this.shimmerPink + 0.35 * this.nextNoise();
+          this.targetJitter = 1 + this.jitterPink * jitAmount * 1.35;
+          this.targetShimmer = Math.max(0.75, 1 + this.shimmerPink * shimAmount);
         }
 
         const oq = Math.max(0.32, Math.min(0.78, this.curOq));
@@ -506,20 +522,23 @@ export class AllPoleSynth {
         const lf2 = evalLFDerivative(this.phase, oq);
         const gDeriv = 0.5 * (lf1 + lf2) * this.cycleShimmer;
 
-        // Glottal open-phase envelope (0 during closed phase, bell during open phase)
-        const openEnv = this.phase < oq ? Math.sin(Math.PI * (this.phase / oq)) : 0;
+        // C1-continuous raised-cosine glottal open-phase envelope
+        const openEnv = this.phase < oq ? 0.5 * (1 - Math.cos(2 * Math.PI * (this.phase / oq))) : 0;
 
-        // 3-band pitch-synchronous aperiodicity (pure low harmonics, breathy high harmonics)
+        // Band-limited 3-band pitch-synchronous aperiodicity (no ultrasonic hiss!)
         const white = this.nextNoise();
         this.nLoState += nLoCut * (white - this.nLoState);
         this.nMidState += nMidCut * (white - this.nMidState);
         const nMid = this.nMidState - this.nLoState;
-        const nHi = white - this.nMidState;
-        const shapedNoise = this.nLoState * 0.06 + nMid * 0.34 + nHi * 1.05;
-        const psNoise = shapedNoise * this.curAperiodicity * (0.14 + 0.86 * openEnv) * 0.30;
-        const steadyAsp = (nMid * 0.45 + nHi * 0.85) * this.curAspiration * 0.22;
+        const nHiRaw = white - this.nMidState;
+        this.nHiLp1 += nHiCut * (nHiRaw - this.nHiLp1);
+        this.nHiLp2 += nHiCut * (this.nHiLp1 - this.nHiLp2);
+        const nHiBand = this.nHiLp2;
+        const shapedNoise = this.nLoState * 0.04 + nMid * 0.38 + nHiBand * 0.85;
+        const psNoise = shapedNoise * this.curAperiodicity * (0.45 + 0.55 * openEnv) * 0.22;
+        const steadyAsp = (nMid * 0.48 + nHiBand * 0.78) * this.curAspiration * 0.24;
 
-        let x = gDeriv * this.curVoicing * 0.42 + psNoise * this.curVoicing * 1.45 + steadyAsp * 1.35;
+        let x = gDeriv * this.curVoicing * 0.42 + psNoise * this.curVoicing * 1.05 + steadyAsp * 1.15;
         // Stage 0 (F1): subtle glottal-open-phase bandwidth widening (subglottal coupling)
         const f1Damp = 1 - openEnv * 0.022;
         const y0 = this.g[0] * x - (this.a1[0] * f1Damp) * this.y1[0] - (this.a2[0] * f1Damp * f1Damp) * this.y2[0];
@@ -554,7 +573,7 @@ export class AllPoleSynth {
         x = x + hpcHigh * 0.24;
 
         // 2-pole + 1-zero consonant frication shaper (high-pass zero sharpens /s, sh/ & bursts)
-        const fricIn = white - 0.72 * this.prevFricWhite;
+        const fricIn = white - 0.55 * this.prevFricWhite;
         this.prevFricWhite = white;
         const fy =
           this.fb0 * fricIn +
@@ -568,13 +587,14 @@ export class AllPoleSynth {
         const fric = fy * this.curFricGain * 0.62;
 
         const mixed = x * 1.15 + fric;
-        // Sample-rate-invariant gentle LPF (~8.5 kHz) + DC blocker (~28 Hz)
-        this.lpOut += lpAlpha * (mixed - this.lpOut);
-        const dcBlocked = this.lpOut - this.dcState;
+        // 2-stage LPF (~9 kHz) + DC blocker (~28 Hz)
+        this.lpOut1 += lpAlpha * (mixed - this.lpOut1);
+        this.lpOut2 += lpAlpha * (this.lpOut1 - this.lpOut2);
+        const dcBlocked = this.lpOut2 - this.dcState;
         this.dcState += dcAlpha * dcBlocked;
 
         const onset = writeIdx < onsetSamples ? writeIdx / onsetSamples : 1.0;
-        out[writeIdx++] = Math.tanh(dcBlocked * 1.25) * vol * onset;
+        out[writeIdx++] = softClip(dcBlocked * 0.96) * vol * onset;
       }
     }
 
@@ -616,21 +636,29 @@ class MorasynthAllPoleProcessor extends AudioWorkletProcessor {
     this.phase = 0;
     this.vibPhase = 0;
     this.dcState = 0;
-    this.lpOut = 0;
+    this.lpOut1 = 0;
+    this.lpOut2 = 0;
     this.nLoState = 0;
     this.nMidState = 0;
+    this.nHiLp1 = 0;
+    this.nHiLp2 = 0;
     this.prevFricWhite = 0;
     this.px1 = 0; this.px2 = 0; this.py1 = 0; this.py2 = 0;
     this.hpcY1 = 0;
     this.rng = 0x5f3759df;
     this.jitterPink = 0;
+    this.shimmerPink = 0;
+    this.targetJitter = 1.0;
+    this.targetShimmer = 1.0;
     this.cycleJitter = 1.0;
     this.cycleShimmer = 1.0;
-    this.lpAlpha = 1 - Math.exp((-2 * Math.PI * 8500) / sampleRate);
+    this.lpAlpha = 1 - Math.exp((-2 * Math.PI * 9000) / sampleRate);
     this.dcAlpha = 1 - Math.exp((-2 * Math.PI * 28) / sampleRate);
     this.hpcCut = 1 - Math.exp((-2 * Math.PI * 3100) / sampleRate);
     this.nLoCut = 1 - Math.exp((-2 * Math.PI * 1600) / sampleRate);
     this.nMidCut = 1 - Math.exp((-2 * Math.PI * 3400) / sampleRate);
+    this.nHiCut = 1 - Math.exp((-2 * Math.PI * 6200) / sampleRate);
+    this.modSmooth = 1 - Math.exp(-1 / (sampleRate * 0.0025));
     this.sAlpha = 1 - Math.exp(-1 / (sampleRate * 0.006));
 
     this.mode = 'idle';
@@ -799,8 +827,8 @@ class MorasynthAllPoleProcessor extends AudioWorkletProcessor {
 
     const p = this.params;
     const vol = p.volume * 0.92;
-    const jitAmount = 0.003 + (p.jitter ?? 0.1) * 0.010;
-    const shimAmount = 0.012 + (p.shimmer ?? 0.1) * 0.14;
+    const jitAmount = 0.001 + (p.jitter ?? 0.1) * 0.008;
+    const shimAmount = 0.004 + (p.shimmer ?? 0.1) * 0.09;
     const pFreq = Math.max(2800, Math.min(sampleRate * 0.42, 4400 * Math.max(0.6, Math.min(1.6, p.formantShift ?? 1.0))));
     const pW0 = (2 * Math.PI * pFreq) / sampleRate;
     const pAlpha = Math.sin(pW0) / (2 * 3.6);
@@ -867,6 +895,8 @@ class MorasynthAllPoleProcessor extends AudioWorkletProcessor {
       const oq = Math.max(0.32, Math.min(0.78, this.curOq));
       this.vibPhase += (2 * Math.PI * p.vibratoRate) / sampleRate;
       const vib = Math.sin(this.vibPhase) * this.curF0 * 0.06 * p.vibratoDepth;
+      this.cycleJitter += this.modSmooth * (this.targetJitter - this.cycleJitter);
+      this.cycleShimmer += this.modSmooth * (this.targetShimmer - this.cycleShimmer);
       const f0 = Math.max(50, (this.curF0 + vib) * this.cycleJitter);
 
       const dPhase = f0 / sampleRate;
@@ -874,26 +904,30 @@ class MorasynthAllPoleProcessor extends AudioWorkletProcessor {
       if (this.phase >= 1) {
         this.phase -= 1;
         this.jitterPink = 0.65 * this.jitterPink + 0.35 * this.nextNoise();
-        this.cycleJitter = 1 + this.jitterPink * jitAmount * 1.45;
-        this.cycleShimmer = Math.max(0.55, 1 + this.nextNoise() * shimAmount);
+        this.shimmerPink = 0.65 * this.shimmerPink + 0.35 * this.nextNoise();
+        this.targetJitter = 1 + this.jitterPink * jitAmount * 1.35;
+        this.targetShimmer = Math.max(0.75, 1 + this.shimmerPink * shimAmount);
       }
 
       const lf1 = this.evalLF(this.phase - 0.5 * dPhase + 1, oq);
       const lf2 = this.evalLF(this.phase, oq);
       const gDeriv = 0.5 * (lf1 + lf2) * this.cycleShimmer;
 
-      const openEnv = this.phase < oq ? Math.sin(Math.PI * (this.phase / oq)) : 0;
+      const openEnv = this.phase < oq ? 0.5 * (1 - Math.cos(2 * Math.PI * (this.phase / oq))) : 0;
 
       const white = this.nextNoise();
       this.nLoState += this.nLoCut * (white - this.nLoState);
       this.nMidState += this.nMidCut * (white - this.nMidState);
       const nMid = this.nMidState - this.nLoState;
-      const nHi = white - this.nMidState;
-      const shapedNoise = this.nLoState * 0.06 + nMid * 0.34 + nHi * 1.05;
-      const psNoise = shapedNoise * this.curAp * (0.14 + 0.86 * openEnv) * 0.30;
-      const steadyAsp = (nMid * 0.45 + nHi * 0.85) * this.curAsp * 0.22;
+      const nHiRaw = white - this.nMidState;
+      this.nHiLp1 += this.nHiCut * (nHiRaw - this.nHiLp1);
+      this.nHiLp2 += this.nHiCut * (this.nHiLp1 - this.nHiLp2);
+      const nHiBand = this.nHiLp2;
+      const shapedNoise = this.nLoState * 0.04 + nMid * 0.38 + nHiBand * 0.85;
+      const psNoise = shapedNoise * this.curAp * (0.45 + 0.55 * openEnv) * 0.22;
+      const steadyAsp = (nMid * 0.48 + nHiBand * 0.78) * this.curAsp * 0.24;
 
-      let x = gDeriv * this.curVoicing * 0.42 + psNoise * this.curVoicing * 1.45 + steadyAsp * 1.35;
+      let x = gDeriv * this.curVoicing * 0.42 + psNoise * this.curVoicing * 1.05 + steadyAsp * 1.15;
       const f1Damp = 1 - openEnv * 0.022;
       const y0 = this.g[0] * x - (this.a1[0] * f1Damp) * this.y1[0] - (this.a2[0] * f1Damp * f1Damp) * this.y2[0];
       this.y2[0] = this.y1[0];
@@ -919,20 +953,24 @@ class MorasynthAllPoleProcessor extends AudioWorkletProcessor {
       this.hpcY1 += this.hpcCut * (x - this.hpcY1);
       x = x + (x - this.hpcY1) * 0.24;
 
-      const fricIn = white - 0.72 * this.prevFricWhite;
+      const fricIn = white - 0.55 * this.prevFricWhite;
       this.prevFricWhite = white;
       const fy = this.fb0 * fricIn + this.fb2 * this.fx2 - this.fa1 * this.fy1 - this.fa2 * this.fy2;
       this.fx2 = this.fx1; this.fx1 = fricIn; this.fy2 = this.fy1; this.fy1 = fy;
       const fric = fy * this.curFric * 0.62;
 
       const mixed = x * 1.15 + fric;
-      this.lpOut += this.lpAlpha * (mixed - this.lpOut);
-      const dcBlocked = this.lpOut - this.dcState;
+      this.lpOut1 += this.lpAlpha * (mixed - this.lpOut1);
+      this.lpOut2 += this.lpAlpha * (this.lpOut1 - this.lpOut2);
+      const dcBlocked = this.lpOut2 - this.dcState;
       this.dcState += this.dcAlpha * dcBlocked;
 
       const onset = this.elapsedSamples < this.onsetSamples ? this.elapsedSamples / this.onsetSamples : 1.0;
       this.elapsedSamples++;
-      out[k] = Math.tanh(dcBlocked * 1.25) * vol * this.fadeGain * onset;
+      const sIn = dcBlocked * 0.96;
+      const s2 = sIn * sIn;
+      const clipped = sIn / Math.pow(1 + s2 * s2 * s2, 1 / 6);
+      out[k] = clipped * vol * this.fadeGain * onset;
     }
 
     return true;
@@ -1054,8 +1092,8 @@ function makeContinuousVowelFrame(
     ],
     voicing: spec.voiceGain * voicedMaster,
     openQuotient: 0.62 - params.spectralTilt * 0.18,
-    aperiodicity: 0.08 + params.breathiness * 0.35,
-    aspiration: 0.015 + params.breathiness * 0.25,
+    aperiodicity: 0.025 + params.breathiness * 0.28,
+    aspiration: 0.003 + params.breathiness * 0.24,
     nasalZeroHz: 0,
     nasalZeroDepth: 0,
     fricGain: 0,

@@ -383,7 +383,8 @@ export class MorasynthSynth {
     }
     if (
       this.continuousVoice instanceof ContinuousVowelVoice ||
-      this.continuousVoice instanceof ContinuousAllPoleVoice
+      this.continuousVoice instanceof ContinuousAllPoleVoice ||
+      this.continuousVoice instanceof ContinuousHnmVoice
     ) {
       this.continuousVoice.updateParams(this.voiceParams, this.vowelFormants);
     }
@@ -397,7 +398,8 @@ export class MorasynthSynth {
     this.vowelFormants = cloneVowelFormants(DEFAULT_VOWEL_FORMANTS);
     if (
       this.continuousVoice instanceof ContinuousVowelVoice ||
-      this.continuousVoice instanceof ContinuousAllPoleVoice
+      this.continuousVoice instanceof ContinuousAllPoleVoice ||
+      this.continuousVoice instanceof ContinuousHnmVoice
     ) {
       this.continuousVoice.updateParams(this.voiceParams, this.vowelFormants);
     }

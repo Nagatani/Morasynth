@@ -55,7 +55,7 @@ export function createStereoEarlyReflectionsIR(ctx: BaseAudioContext): AudioBuff
     return ((rng >>> 0) / 0xffffffff) * 2 - 1;
   };
 
-  const airAlpha = 1 - Math.exp((-2 * Math.PI * 4600) / sr);
+  const airAlpha = 1 - Math.exp((-2 * Math.PI * 3600) / sr);
 
   for (let ch = 0; ch < 2; ch++) {
     const data = buffer.getChannelData(ch);
@@ -72,15 +72,17 @@ export function createStereoEarlyReflectionsIR(ctx: BaseAudioContext): AudioBuff
     const tailStart = Math.floor(0.006 * sr);
     for (let i = tailStart; i < length; i++) {
       const t = i / length;
-      const env = Math.exp(-5.2 * t);
-      data[i] += nextNoise() * 0.032 * env;
+      const env = Math.exp(-5.6 * t);
+      data[i] += nextNoise() * 0.016 * env;
     }
 
-    // High-frequency air absorption (1-pole LPF)
-    let lp = 0;
+    // High-frequency air absorption (2-pole cascade LPF for smooth, grain-free room air)
+    let lp1 = 0;
+    let lp2 = 0;
     for (let i = 0; i < length; i++) {
-      lp += airAlpha * (data[i] - lp);
-      data[i] = lp;
+      lp1 += airAlpha * (data[i] - lp1);
+      lp2 += airAlpha * (lp1 - lp2);
+      data[i] = lp2;
     }
 
     // Normalize channel energy to prevent gain boost
@@ -105,8 +107,8 @@ export function createVocalPostChain(
   ctx: BaseAudioContext,
   options?: { wetMix?: number; dryMix?: number }
 ): VocalPostChain {
-  const wetMix = options?.wetMix ?? 0.12;
-  const dryMix = options?.dryMix ?? 0.94;
+  const wetMix = options?.wetMix ?? 0.09;
+  const dryMix = options?.dryMix ?? 0.95;
 
   const inputGain = ctx.createGain();
   inputGain.gain.value = 1.0;
@@ -116,7 +118,7 @@ export function createVocalPostChain(
   deEsser.type = 'peaking';
   deEsser.frequency.value = Math.min(6800, ctx.sampleRate * 0.42);
   deEsser.Q.value = 1.8;
-  deEsser.gain.value = -2.4;
+  deEsser.gain.value = -2.2;
 
   // 2. Dry + Stereo Early Reflections parallel mix
   const dryGain = ctx.createGain();
@@ -132,13 +134,13 @@ export function createVocalPostChain(
     convolver.buffer = createStereoEarlyReflectionsIR(ctx);
   }
 
-  // 3. Soft-knee mastering compressor
+  // 3. Soft-knee mastering compressor (higher threshold avoids lifting quiet breath/noise floor)
   const compressor = ctx.createDynamicsCompressor();
-  compressor.threshold.value = -16;
+  compressor.threshold.value = -13;
   compressor.knee.value = 18;
-  compressor.ratio.value = 3.0;
-  compressor.attack.value = 0.004;
-  compressor.release.value = 0.095;
+  compressor.ratio.value = 2.5;
+  compressor.attack.value = 0.005;
+  compressor.release.value = 0.11;
 
   inputGain.connect(deEsser);
   deEsser.connect(dryGain);
