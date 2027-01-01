@@ -26,7 +26,7 @@ morasynth/
 │           ├── nlp/             # 正規化・形態素解析・アクセント推定・音素化・無声化
 │           └── audio/           # 5フォルマント合成エンジン・プリセット・WAVエンコーダ
 ├── apps/
-│   └── studio/                  # Morasynth Studio (React + TypeScript + Vite + Tailwind CSS)
+│   └── studio/                  # Morasynth Studio (React + TypeScript + Vite + Letforge Minimal)
 │       └── public/dict/         # ブラウザ配信用 IPADIC (.dat.gz)
 └── examples/
     └── vanilla.html             # ビルド済み UMD 単体JSを素のHTML/JSで動かすサンプル
