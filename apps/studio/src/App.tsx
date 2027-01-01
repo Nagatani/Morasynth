@@ -458,6 +458,13 @@ export function App() {
             <Link href={`${import.meta.env.BASE_URL}guide/`} variant="quiet">
               ライブラリ導入ガイド
             </Link>
+            <Link
+              href="https://github.com/Nagatani/Morasynth/blob/main/docs/BEGINNERS_GUIDE_TO_SPEECH_SYNTHESIS.md"
+              variant="quiet"
+              external
+            >
+              仕組みの図解
+            </Link>
 
             <Switch
               size="sm"
@@ -623,9 +630,29 @@ export function App() {
           <Text as="span" size="xs" tone="muted">
             Morasynth Studio — Pure Web Audio API Japanese TTS
           </Text>
-          <nav className="studio-footer-links" aria-label="関連リポジトリ">
+          <nav className="studio-footer-links" aria-label="関連ドキュメント・リポジトリ">
             <Link href={`${import.meta.env.BASE_URL}guide/`} variant="quiet">
               ライブラリ導入ガイド・単体サンプル
+            </Link>
+            <Text as="span" size="xs" tone="muted" aria-hidden="true">
+              /
+            </Text>
+            <Link
+              href="https://github.com/Nagatani/Morasynth/blob/main/docs/BEGINNERS_GUIDE_TO_SPEECH_SYNTHESIS.md"
+              variant="quiet"
+              external
+            >
+              図解：はじめての音声合成
+            </Link>
+            <Text as="span" size="xs" tone="muted" aria-hidden="true">
+              /
+            </Text>
+            <Link
+              href="https://github.com/Nagatani/Morasynth/blob/main/docs/ARCHITECTURE_AND_DSP.md"
+              variant="quiet"
+              external
+            >
+              DSP 技術解説
             </Link>
             <Text as="span" size="xs" tone="muted" aria-hidden="true">
               /

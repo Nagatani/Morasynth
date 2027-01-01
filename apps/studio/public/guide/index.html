@@ -375,9 +375,69 @@
         </div>
       </section>
 
-      <!-- 2. 導入手順 -->
+      <!-- 2. 最小構成での音声・ライブ聴き比べ -->
       <section class="card">
-        <h2>2. ライブラリ導入手順</h2>
+        <h2>2. 最小構成で使うとどんな音声になる？（ライブ聴き比べ）</h2>
+        <p class="desc">
+          オプションを一切渡さず <code>new Morasynth()</code> だけで呼び出した場合、辞書ファイル（IPADIC）不要・<code>AudioWorklet</code> 不要の
+          <strong>「かなフォールバック ＋ 標準フォルマント合成（<code>formant</code>）＋ 標準女性声質」</strong>で即座に発声します。
+          下のボタンで、<strong>完全最小構成（引数なし）</strong>と<strong>1行だけ <code>synthesisMode: 'hnm'</code> を足した辞書なし構成</strong>の音を直接聴き比べできます。
+        </p>
+
+        <div class="code-wrap">
+          <button class="copy-btn" type="button" data-copy="code-minimal">コピー</button>
+          <pre id="code-minimal"><code>// 最小構成（辞書配置なし・オプションなし・2行で即発声）
+const tts = new Morasynth();
+await tts.speak('おはようございます。ほんじつは、せいてんなり。');
+
+// おすすめ最小構成（辞書なしのまま1行だけ HNM を指定すると一気にクリアになります）
+const clearTts = new Morasynth({ synthesisMode: 'hnm' });
+await clearTts.speak('おはようございます。ほんじつは、せいてんなり。');</code></pre>
+        </div>
+
+        <div class="row">
+          <button id="minFormantBtn" class="primary" type="button">最小構成で再生（引数なし / formant）</button>
+          <button id="minHnmBtn" type="button">辞書なし＋1行指定で再生（hnm）</button>
+          <button id="minStopBtn" type="button">停止</button>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>構成パターン</th>
+                <th>必要な準備</th>
+                <th>読める文字</th>
+                <th>音声の特徴</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>完全最小構成</strong><br><code>new Morasynth()</code></td>
+                <td>JS 読み込みのみ（辞書不要）</td>
+                <td>ひらがな・カタカナ・数字・英単語（漢字は警告を出してスキップ）</td>
+                <td>レトロで軽快な標準 Biquad フォルマント音。<code>AudioWorklet</code> 非対応環境でも動作</td>
+              </tr>
+              <tr>
+                <td><strong>辞書なし＋HNM 1行指定</strong><br><code>new Morasynth({ synthesisMode: 'hnm' })</code></td>
+                <td>JS 読み込みのみ（辞書不要）</td>
+                <td>ひらがな・カタカナ・数字・英単語</td>
+                <td>倍音加算＋BAP＋ステレオ初期反射により、ノイズ極小で非常にクリアな発声</td>
+              </tr>
+              <tr>
+                <td><strong>フル推奨構成</strong><br><code>{ dictPath: '/dict/', synthesisMode: 'hnm' }</code></td>
+                <td>JS ＋ IPADIC 辞書配置</td>
+                <td>漢字・数字・助数詞・英単語まじりの自然な日本語全文</td>
+                <td>IPADIC 形態素解析＋複合名詞アクセント＋藤崎 F0＋HNM の最高品質</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 3. 導入手順 -->
+      <section class="card">
+        <h2>3. ライブラリ導入手順</h2>
 
         <h3>A. ESM（npm / Vite / React / TypeScript — フル版）</h3>
         <p class="desc">漢字・数字・英単語の正規化と IPADIC 形態素解析を含む標準エントリーポイントです。</p>
@@ -427,16 +487,16 @@ const wavBlob = await synth.synthesizeToWav('こんにちは');</code></pre>
   const tts = new Morasynth({
     dictPath: './dict/',
     voice: VOICE_PRESETS.female,
-    synthesisMode: 'landmark',
+    synthesisMode: 'hnm',
   });
   tts.ready().then(() =&gt; tts.speak('2027年1月1日、あけましておめでとうございます！'));
 &lt;/script&gt;</code></pre>
         </div>
       </section>
 
-      <!-- 3. 辞書配置・設定ガイド -->
+      <!-- 4. 辞書配置・設定ガイド -->
       <section class="card">
-        <h2>3. 形態素解析辞書（IPADIC）の配置と設定</h2>
+        <h2>4. 形態素解析辞書（IPADIC）の配置と設定</h2>
         <p class="desc">
           漢字かな混じり文を解析するには、<code>kuromoji</code> 互換の IPADIC 辞書ファイル（12個の <code>.dat.gz</code>）を静的ファイルとして配信し、<code>dictPath</code> にそのディレクトリ URL を指定します。
         </p>
@@ -458,13 +518,13 @@ const tts = new Morasynth({
         <ul style="margin: 0; padding-left: 1.25rem; font-size: 0.88rem; color: var(--muted);">
           <li>サーバーが <code>.dat.gz</code> をそのまま返しても、<code>Content-Encoding: gzip</code> で透過展開して返しても、ブラウザ標準の <code>DecompressionStream('gzip')</code> で自動判別します。</li>
           <li><code>dictPath</code> を省略した場合や辞書ロード完了前でも、ひらがな・カタカナ入力はフォールバックパーサーでクラッシュせず発声できます。</li>
-          <li><strong>AudioWorklet について:</strong> <code>landmark</code> / <code>allpole</code> / <code>ddsp</code> / <code>template</code> / <code>articulatory</code> モードは内部で <code>Blob</code> URL から <code>AudioWorkletProcessor</code> を登録するため、追加のワーカーファイル配置は不要です（HTTPS または <code>localhost</code> で動作）。</li>
+          <li><strong>AudioWorklet について:</strong> <code>hnm</code> / <code>landmark</code> / <code>allpole</code> / <code>ddsp</code> / <code>template</code> / <code>articulatory</code> モードは内部で <code>Blob</code> URL から <code>AudioWorkletProcessor</code> を登録するため、追加のワーカーファイル配置は不要です（HTTPS または <code>localhost</code> で動作）。</li>
         </ul>
       </section>
 
-      <!-- 4. 主要 API 一覧 -->
+      <!-- 5. 主要 API 一覧 -->
       <section class="card">
-        <h2>4. 主要 API リファレンス</h2>
+        <h2>5. 主要 API リファレンス</h2>
         <div class="table-wrap">
           <table>
             <thead>
@@ -488,7 +548,7 @@ const tts = new Morasynth({
               </tr>
               <tr>
                 <td><code>setSynthesisMode(mode)</code> / <code>getSynthesisMode()</code></td>
-                <td><code>'landmark' | 'allpole' | 'ddsp' | 'template' | 'articulatory' | 'formant'</code> を動的切替。</td>
+                <td><code>'hnm' | 'landmark' | 'allpole' | 'ddsp' | 'template' | 'articulatory' | 'formant'</code> を動的切替。</td>
               </tr>
               <tr>
                 <td><code>setFormantEnhancements(partial)</code></td>
@@ -521,6 +581,10 @@ const tts = new Morasynth({
         <span>Morasynth — Pure Web Audio API Japanese TTS Library</span>
         <div class="row">
           <a href="../">Morasynth Studio</a>
+          <span>/</span>
+          <a href="https://github.com/Nagatani/Morasynth/blob/main/docs/BEGINNERS_GUIDE_TO_SPEECH_SYNTHESIS.md" target="_blank" rel="noopener noreferrer">図解：はじめての音声合成</a>
+          <span>/</span>
+          <a href="https://github.com/Nagatani/Morasynth/blob/main/docs/ARCHITECTURE_AND_DSP.md" target="_blank" rel="noopener noreferrer">DSP 技術解説</a>
           <span>/</span>
           <a href="https://github.com/Nagatani/Morasynth" target="_blank" rel="noopener noreferrer">GitHub: Nagatani/Morasynth</a>
           <span>/</span>
@@ -633,6 +697,38 @@ const tts = new Morasynth({
 
       document.getElementById('stopBtn').addEventListener('click', () => {
         tts.stop();
+      });
+
+      // Minimal zero-option vs 1-option HNM live comparison
+      const MINIMAL_SAMPLE = 'おはようございます。ほんじつは、せいてんなり。';
+      let minimalDefaultTts = null;
+      let minimalHnmTts = null;
+
+      function stopMinimalPlayers() {
+        minimalDefaultTts?.stop();
+        minimalHnmTts?.stop();
+      }
+
+      document.getElementById('minFormantBtn').addEventListener('click', async () => {
+        tts.stop();
+        stopMinimalPlayers();
+        if (!minimalDefaultTts) {
+          minimalDefaultTts = new Morasynth();
+        }
+        await minimalDefaultTts.speak(MINIMAL_SAMPLE);
+      });
+
+      document.getElementById('minHnmBtn').addEventListener('click', async () => {
+        tts.stop();
+        stopMinimalPlayers();
+        if (!minimalHnmTts) {
+          minimalHnmTts = new Morasynth({ synthesisMode: 'hnm' });
+        }
+        await minimalHnmTts.speak(MINIMAL_SAMPLE);
+      });
+
+      document.getElementById('minStopBtn').addEventListener('click', () => {
+        stopMinimalPlayers();
       });
 
       document.getElementById('wavBtn').addEventListener('click', async () => {
