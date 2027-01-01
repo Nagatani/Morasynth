@@ -197,6 +197,17 @@ export function buildParadigmBFrames(
             aperiodicity = Math.min(0.45, baseAperiodicity + 0.16 * decay);
           }
         }
+        // Coarticulated nasal bleed on vowel edges adjacent to nasals
+        const prevIsNasal = prevEv && (prevEv.symbol === 'm' || prevEv.symbol === 'my' || prevEv.symbol === 'n' || prevEv.symbol === 'ny' || prevEv.symbol === 'N');
+        const nextEv = sIdx < spans.length - 1 ? spans[sIdx + 1].ev : null;
+        const nextIsNasal = nextEv && (nextEv.symbol === 'm' || nextEv.symbol === 'my' || nextEv.symbol === 'n' || nextEv.symbol === 'ny' || nextEv.symbol === 'N');
+        const bleedPrev = prevIsNasal ? Math.max(0, 1 - pos * 2.2) : 0;
+        const bleedNext = nextIsNasal ? Math.max(0, (pos - 0.55) / 0.45) : 0;
+        const nasalBleed = Math.max(bleedPrev, bleedNext);
+        if (nasalBleed > 0.05) {
+          nasalZeroHz = 1150 * shift;
+          nasalZeroDepth = nasalBleed * 0.28;
+        }
         // Phrase-end breathing taper
         const globalPos = gIdx / Math.max(1, totalFrames - 1);
         if (globalPos > 0.75) {
@@ -255,6 +266,17 @@ export function buildParadigmBFrames(
         aspiration = spec.symbol === 'h' || spec.symbol === 'hy' ? 0.28 : 0.04;
       }
 
+      let burstFreq = spec.noiseFreq ?? 3600;
+      if (ev.symbol === 'k' || ev.symbol === 'g' || ev.symbol === 'ky' || ev.symbol === 'gy') {
+        if (ev.symbol === 'ky' || ev.symbol === 'gy' || nextVowel === 'i' || nextVowel === 'e') {
+          burstFreq = 2850;
+        } else if (nextVowel === 'o' || nextVowel === 'u') {
+          burstFreq = 1550;
+        } else {
+          burstFreq = 1850;
+        }
+      }
+
       frames[gIdx] = {
         f0,
         f,
@@ -266,7 +288,7 @@ export function buildParadigmBFrames(
         nasalZeroHz,
         nasalZeroDepth,
         fricGain,
-        fricFreq: (spec.noiseFreq ?? 3600) * Math.pow(shift, 0.4),
+        fricFreq: burstFreq * Math.pow(shift, 0.4),
         fricQ: spec.noiseQ ?? 2.2,
       };
     }

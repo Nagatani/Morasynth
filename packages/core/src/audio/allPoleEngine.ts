@@ -35,6 +35,41 @@ const NASAL_ZERO_MAP: Partial<Record<PhonemeSymbol, number>> = {
   N: 1150,
 };
 
+function isNasalPhoneme(sym: PhonemeSymbol | undefined): boolean {
+  return sym === 'm' || sym === 'my' || sym === 'n' || sym === 'ny' || sym === 'N';
+}
+
+function getVelarBurstFreq(sym: PhonemeSymbol, nextSym: PhonemeSymbol | undefined, baseFreq: number): number {
+  if (sym !== 'k' && sym !== 'g' && sym !== 'ky' && sym !== 'gy') return baseFreq;
+  if (sym === 'ky' || sym === 'gy' || nextSym === 'i' || nextSym === 'e') return 2850;
+  if (nextSym === 'o' || nextSym === 'u') return 1550;
+  return 1850;
+}
+
+/**
+ * True Liljencrants-Fant (LF) glottal flow derivative (Fant 1995 Rd parameterization)
+ * with smooth exponential return phase Ta. Continuous at 0, te, and 1.
+ */
+function evalLFDerivative(p: number, oq: number): number {
+  const phase = p - Math.floor(p);
+  const te = Math.max(0.32, Math.min(0.78, oq));
+  const rd = 0.35 + ((te - 0.32) / 0.46) * 1.95;
+  const ta = Math.max(0.012, Math.min(0.18, -0.008 + 0.046 * rd));
+  const tp = te * (0.70 + 0.06 * Math.min(1, rd / 2));
+
+  if (phase < te) {
+    const omega = Math.PI / tp;
+    const sinTe = Math.sin(omega * te);
+    const alpha = (2.1 - 0.55 * Math.min(2.2, rd)) / te;
+    const denom = Math.exp(alpha * te) * sinTe;
+    const scale = Math.abs(denom) > 1e-4 ? -1.0 / denom : 1.0;
+    return scale * Math.exp(alpha * phase) * Math.sin(omega * phase);
+  }
+  const rem = Math.max(0.02, 1.0 - te);
+  const expEnd = Math.exp(-rem / ta);
+  return -(Math.exp(-(phase - te) / ta) - expEnd) / Math.max(1e-5, 1.0 - expEnd);
+}
+
 /**
  * Paradigm A: Builds 5ms All-Pole + Pitch-Synchronous Noise control frames directly from UtterancePlan.
  */
@@ -105,6 +140,22 @@ export function buildParadigmAFrames(
         aspiration = spec.symbol === 'h' || spec.symbol === 'hy' ? 0.22 : 0.04;
       }
 
+      // Coarticulated nasal bleed on vowel edges adjacent to nasals
+      const prevSym = i > 0 ? phonemes[i - 1].symbol : undefined;
+      const nextSym = i < phonemes.length - 1 ? phonemes[i + 1].symbol : undefined;
+      let frameNasalHz = nasalHz > 0 ? nasalHz * shift : 0;
+      let frameNasalDepth = nasalHz > 0 ? 0.88 : 0;
+      if (spec.category === 'vowel' && !ev.devoiced) {
+        const bleedPrev = isNasalPhoneme(prevSym) ? Math.max(0, 1 - pos * 2.2) : 0;
+        const bleedNext = isNasalPhoneme(nextSym) ? Math.max(0, (pos - 0.55) / 0.45) : 0;
+        const bleed = Math.max(bleedPrev, bleedNext);
+        if (bleed > 0.05) {
+          frameNasalHz = 1150 * shift;
+          frameNasalDepth = bleed * 0.28;
+        }
+      }
+      const burstFreq = getVelarBurstFreq(ev.symbol, nextSym, spec.noiseFreq ?? 3600);
+
       frames.push({
         f0,
         f: [
@@ -125,10 +176,10 @@ export function buildParadigmAFrames(
         openQuotient: baseOq,
         aperiodicity,
         aspiration,
-        nasalZeroHz: nasalHz > 0 ? nasalHz * shift : 0,
-        nasalZeroDepth: nasalHz > 0 ? 0.88 : 0,
+        nasalZeroHz: frameNasalHz,
+        nasalZeroDepth: frameNasalDepth,
         fricGain,
-        fricFreq: (spec.noiseFreq ?? 3600) * Math.pow(shift, 0.4),
+        fricFreq: burstFreq * Math.pow(shift, 0.4),
         fricQ: spec.noiseQ ?? 2.2,
       });
     }
@@ -269,9 +320,13 @@ export class AllPoleSynth {
 
   private phase = 0;
   private vibPhase = 0;
-  private prevGlottal = 0;
   private dcState = 0;
   private lpOut = 0;
+  // 3-band noise splitter states for multi-band pitch-synchronous aperiodicity
+  private nLoState = 0;
+  private nMidState = 0;
+  // 2-pole + 1-zero frication zero state
+  private prevFricWhite = 0;
   // Piriform fossa anti-resonance notch (~4.4 kHz) state
   private px1 = 0;
   private px2 = 0;
@@ -346,6 +401,9 @@ export class AllPoleSynth {
 
     // Higher-Pole Correction (HPC): gentle +2.2 dB emphasis above ~3.1 kHz
     const hpcCut = 1 - Math.exp((-2 * Math.PI * 3100) / this.sr);
+    // 3-band noise crossover cutoffs (1.6 kHz / 3.4 kHz)
+    const nLoCut = 1 - Math.exp((-2 * Math.PI * 1600) / this.sr);
+    const nMidCut = 1 - Math.exp((-2 * Math.PI * 3400) / this.sr);
 
     this.snapToTarget(computeFilterTargets(frames[0], this.sr));
 
@@ -416,21 +474,33 @@ export class AllPoleSynth {
         }
 
         const oq = Math.max(0.32, Math.min(0.78, this.curOq));
-        let glottal = 0;
-        if (this.phase < oq) {
-          const x = this.phase / oq;
-          glottal = Math.sin(Math.PI * Math.pow(x, 0.85)) * (1 - 0.35 * x);
-        }
-        // Single F0- and sample-rate-normalized glottal derivative (includes lip radiation -6 dB/oct)
-        const gDeriv = ((glottal - this.prevGlottal) / Math.max(1e-5, dPhase)) * this.cycleShimmer;
-        this.prevGlottal = glottal;
+        // 2x-oversampled true LF glottal flow derivative (includes return phase Ta & lip radiation)
+        const lf1 = evalLFDerivative(this.phase - 0.5 * dPhase + 1, oq);
+        const lf2 = evalLFDerivative(this.phase, oq);
+        const gDeriv = 0.5 * (lf1 + lf2) * this.cycleShimmer;
 
+        // Glottal open-phase envelope (0 during closed phase, bell during open phase)
+        const openEnv = this.phase < oq ? Math.sin(Math.PI * (this.phase / oq)) : 0;
+
+        // 3-band pitch-synchronous aperiodicity (pure low harmonics, breathy high harmonics)
         const white = this.nextNoise();
-        const psNoise = white * this.curAperiodicity * (0.15 + 0.85 * Math.max(0, glottal)) * 0.22;
-        const steadyAsp = white * this.curAspiration * 0.16;
+        this.nLoState += nLoCut * (white - this.nLoState);
+        this.nMidState += nMidCut * (white - this.nMidState);
+        const nMid = this.nMidState - this.nLoState;
+        const nHi = white - this.nMidState;
+        const shapedNoise = this.nLoState * 0.06 + nMid * 0.34 + nHi * 1.05;
+        const psNoise = shapedNoise * this.curAperiodicity * (0.14 + 0.86 * openEnv) * 0.30;
+        const steadyAsp = (nMid * 0.45 + nHi * 0.85) * this.curAspiration * 0.22;
 
-        let x = gDeriv * this.curVoicing * 0.068 + psNoise * this.curVoicing * 1.45 + steadyAsp * 1.35;
-        for (let m = 0; m < 5; m++) {
+        let x = gDeriv * this.curVoicing * 0.42 + psNoise * this.curVoicing * 1.45 + steadyAsp * 1.35;
+        // Stage 0 (F1): subtle glottal-open-phase bandwidth widening (subglottal coupling)
+        const f1Damp = 1 - openEnv * 0.022;
+        const y0 = this.g[0] * x - (this.a1[0] * f1Damp) * this.y1[0] - (this.a2[0] * f1Damp * f1Damp) * this.y2[0];
+        this.y2[0] = this.y1[0];
+        this.y1[0] = Math.max(-8, Math.min(8, y0));
+        x = this.y1[0];
+
+        for (let m = 1; m < 5; m++) {
           const y = this.g[m] * x - this.a1[m] * this.y1[m] - this.a2[m] * this.y2[m];
           this.y2[m] = this.y1[m];
           this.y1[m] = Math.max(-8, Math.min(8, y));
@@ -456,16 +526,19 @@ export class AllPoleSynth {
         const hpcHigh = x - this.hpcY1;
         x = x + hpcHigh * 0.24;
 
+        // 2-pole + 1-zero consonant frication shaper (high-pass zero sharpens /s, sh/ & bursts)
+        const fricIn = white - 0.72 * this.prevFricWhite;
+        this.prevFricWhite = white;
         const fy =
-          this.fb0 * white +
+          this.fb0 * fricIn +
           this.fb2 * this.fx2 -
           this.fa1 * this.fy1 -
           this.fa2 * this.fy2;
         this.fx2 = this.fx1;
-        this.fx1 = white;
+        this.fx1 = fricIn;
         this.fy2 = this.fy1;
         this.fy1 = fy;
-        const fric = fy * this.curFricGain * 0.65;
+        const fric = fy * this.curFricGain * 0.62;
 
         const mixed = x * 1.15 + fric;
         // Sample-rate-invariant gentle LPF (~8.5 kHz) + DC blocker (~28 Hz)
@@ -515,9 +588,11 @@ class MorasynthAllPoleProcessor extends AudioWorkletProcessor {
 
     this.phase = 0;
     this.vibPhase = 0;
-    this.prevGlottal = 0;
     this.dcState = 0;
     this.lpOut = 0;
+    this.nLoState = 0;
+    this.nMidState = 0;
+    this.prevFricWhite = 0;
     this.px1 = 0; this.px2 = 0; this.py1 = 0; this.py2 = 0;
     this.hpcY1 = 0;
     this.rng = 0x5f3759df;
@@ -527,6 +602,8 @@ class MorasynthAllPoleProcessor extends AudioWorkletProcessor {
     this.lpAlpha = 1 - Math.exp((-2 * Math.PI * 8500) / sampleRate);
     this.dcAlpha = 1 - Math.exp((-2 * Math.PI * 28) / sampleRate);
     this.hpcCut = 1 - Math.exp((-2 * Math.PI * 3100) / sampleRate);
+    this.nLoCut = 1 - Math.exp((-2 * Math.PI * 1600) / sampleRate);
+    this.nMidCut = 1 - Math.exp((-2 * Math.PI * 3400) / sampleRate);
     this.sAlpha = 1 - Math.exp(-1 / (sampleRate * 0.006));
 
     this.mode = 'idle';
@@ -576,6 +653,25 @@ class MorasynthAllPoleProcessor extends AudioWorkletProcessor {
         this.stopping = true;
       }
     };
+  }
+
+  evalLF(p, oq) {
+    const phase = p - Math.floor(p);
+    const te = Math.max(0.32, Math.min(0.78, oq));
+    const rd = 0.35 + ((te - 0.32) / 0.46) * 1.95;
+    const ta = Math.max(0.012, Math.min(0.18, -0.008 + 0.046 * rd));
+    const tp = te * (0.70 + 0.06 * Math.min(1, rd / 2));
+    if (phase < te) {
+      const omega = Math.PI / tp;
+      const sinTe = Math.sin(omega * te);
+      const alpha = (2.1 - 0.55 * Math.min(2.2, rd)) / te;
+      const denom = Math.exp(alpha * te) * sinTe;
+      const scale = Math.abs(denom) > 1e-4 ? -1.0 / denom : 1.0;
+      return scale * Math.exp(alpha * phase) * Math.sin(omega * phase);
+    }
+    const rem = Math.max(0.02, 1.0 - te);
+    const expEnd = Math.exp(-rem / ta);
+    return -(Math.exp(-(phase - te) / ta) - expEnd) / Math.max(1e-5, 1.0 - expEnd);
   }
 
   nextNoise() {
@@ -755,20 +851,29 @@ class MorasynthAllPoleProcessor extends AudioWorkletProcessor {
         this.cycleShimmer = Math.max(0.55, 1 + this.nextNoise() * shimAmount);
       }
 
-      let glottal = 0;
-      if (this.phase < oq) {
-        const x = this.phase / oq;
-        glottal = Math.sin(Math.PI * Math.pow(x, 0.85)) * (1 - 0.35 * x);
-      }
-      const gDeriv = ((glottal - this.prevGlottal) / Math.max(1e-5, dPhase)) * this.cycleShimmer;
-      this.prevGlottal = glottal;
+      const lf1 = this.evalLF(this.phase - 0.5 * dPhase + 1, oq);
+      const lf2 = this.evalLF(this.phase, oq);
+      const gDeriv = 0.5 * (lf1 + lf2) * this.cycleShimmer;
+
+      const openEnv = this.phase < oq ? Math.sin(Math.PI * (this.phase / oq)) : 0;
 
       const white = this.nextNoise();
-      const psNoise = white * this.curAp * (0.15 + 0.85 * Math.max(0, glottal)) * 0.22;
-      const steadyAsp = white * this.curAsp * 0.16;
+      this.nLoState += this.nLoCut * (white - this.nLoState);
+      this.nMidState += this.nMidCut * (white - this.nMidState);
+      const nMid = this.nMidState - this.nLoState;
+      const nHi = white - this.nMidState;
+      const shapedNoise = this.nLoState * 0.06 + nMid * 0.34 + nHi * 1.05;
+      const psNoise = shapedNoise * this.curAp * (0.14 + 0.86 * openEnv) * 0.30;
+      const steadyAsp = (nMid * 0.45 + nHi * 0.85) * this.curAsp * 0.22;
 
-      let x = gDeriv * this.curVoicing * 0.068 + psNoise * this.curVoicing * 1.45 + steadyAsp * 1.35;
-      for (let m = 0; m < 5; m++) {
+      let x = gDeriv * this.curVoicing * 0.42 + psNoise * this.curVoicing * 1.45 + steadyAsp * 1.35;
+      const f1Damp = 1 - openEnv * 0.022;
+      const y0 = this.g[0] * x - (this.a1[0] * f1Damp) * this.y1[0] - (this.a2[0] * f1Damp * f1Damp) * this.y2[0];
+      this.y2[0] = this.y1[0];
+      this.y1[0] = Math.max(-8, Math.min(8, y0));
+      x = this.y1[0];
+
+      for (let m = 1; m < 5; m++) {
         const y = this.g[m] * x - this.a1[m] * this.y1[m] - this.a2[m] * this.y2[m];
         this.y2[m] = this.y1[m];
         this.y1[m] = Math.max(-8, Math.min(8, y));
@@ -787,9 +892,11 @@ class MorasynthAllPoleProcessor extends AudioWorkletProcessor {
       this.hpcY1 += this.hpcCut * (x - this.hpcY1);
       x = x + (x - this.hpcY1) * 0.24;
 
-      const fy = this.fb0 * white + this.fb2 * this.fx2 - this.fa1 * this.fy1 - this.fa2 * this.fy2;
-      this.fx2 = this.fx1; this.fx1 = white; this.fy2 = this.fy1; this.fy1 = fy;
-      const fric = fy * this.curFric * 0.65;
+      const fricIn = white - 0.72 * this.prevFricWhite;
+      this.prevFricWhite = white;
+      const fy = this.fb0 * fricIn + this.fb2 * this.fx2 - this.fa1 * this.fy1 - this.fa2 * this.fy2;
+      this.fx2 = this.fx1; this.fx1 = fricIn; this.fy2 = this.fy1; this.fy1 = fy;
+      const fric = fy * this.curFric * 0.62;
 
       const mixed = x * 1.15 + fric;
       this.lpOut += this.lpAlpha * (mixed - this.lpOut);
