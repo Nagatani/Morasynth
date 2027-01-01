@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Morasynth — Vanilla HTML/JS Demo</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+    body {
+      margin: 0;
+      padding: 2rem;
+      background: #0b1020;
+      color: #e2e8f0;
+      max-width: 720px;
+      margin-inline: auto;
+    }
+    h1 { margin-top: 0; font-size: 1.5rem; }
+    .badge {
+      display: inline-block;
+      padding: 0.25rem 0.6rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      background: #1e293b;
+      border: 1px solid #334155;
+      margin-bottom: 1rem;
+    }
+    textarea {
+      width: 100%;
+      box-sizing: border-box;
+      min-height: 96px;
+      padding: 0.75rem;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: #111827;
+      color: #f8fafc;
+      font-size: 1rem;
+      resize: vertical;
+    }
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-top: 0.75rem;
+      align-items: center;
+    }
+    button, select {
+      padding: 0.5rem 1rem;
+      border-radius: 6px;
+      border: 1px solid #475569;
+      background: #1e293b;
+      color: #f8fafc;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+    button.primary {
+      background: #2563eb;
+      border-color: #3b82f6;
+      font-weight: 600;
+    }
+    button:hover { filter: brightness(1.12); }
+    pre {
+      background: #0f172a;
+      border: 1px solid #1e293b;
+      border-radius: 8px;
+      padding: 0.75rem;
+      overflow-x: auto;
+      font-size: 0.82rem;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <h1>Morasynth — Vanilla HTML / UMD 単体動作サンプル</h1>
+  <div id="status" class="badge">辞書ロード中: 0%</div>
+
+  <textarea id="input">本日は晴天なり。橋の端で箸を使う。</textarea>
+
+  <div class="row">
+    <select id="preset"></select>
+    <button id="speakBtn" class="primary">読み上げ</button>
+    <button id="stopBtn">停止</button>
+    <button id="wavBtn">WAVダウンロード</button>
+  </div>
+
+  <h3>解析結果（UtterancePlan 抜粋）</h3>
+  <pre id="log">待機中...</pre>
+
+  <!-- ビルド済み UMD バンドルを素のHTMLから直接読み込み -->
+  <script src="../packages/core/dist/morasynth.umd.js"></script>
+  <script>
+    const { Morasynth, VOICE_PRESETS } = window.Morasynth;
+
+    const statusEl = document.getElementById('status');
+    const inputEl = document.getElementById('input');
+    const presetEl = document.getElementById('preset');
+    const logEl = document.getElementById('log');
+
+    for (const preset of Object.values(VOICE_PRESETS)) {
+      const opt = document.createElement('option');
+      opt.value = preset.id;
+      opt.textContent = `${preset.nameJa} (${preset.name})`;
+      if (preset.id === 'female') opt.selected = true;
+      presetEl.appendChild(opt);
+    }
+
+    const tts = new Morasynth({
+      dictPath: '../apps/studio/public/dict/',
+      voice: VOICE_PRESETS.female,
+    });
+
+    tts.ready((pct) => {
+      statusEl.textContent = pct >= 100 ? '辞書ロード完了 (IPADIC Ready)' : `辞書ロード中: ${pct}%`;
+    }).catch((err) => {
+      statusEl.textContent = `辞書ロード失敗（かなフォールバック動作可）: ${err.message}`;
+    });
+
+    presetEl.addEventListener('change', () => {
+      tts.setVoiceParams(VOICE_PRESETS[presetEl.value]);
+    });
+
+    tts.on('mora', ({ mora }) => {
+      statusEl.textContent = `発話中: ${mora.text} (${mora.f0Hz} Hz${mora.devoiced ? '・無声化' : ''})`;
+    });
+
+    tts.on('end', () => {
+      statusEl.textContent = tts.getStatus().dictState === 'ready'
+        ? '辞書ロード完了 (IPADIC Ready)'
+        : '待機中';
+    });
+
+    document.getElementById('speakBtn').addEventListener('click', async () => {
+      const text = inputEl.value.trim();
+      if (!text) return;
+      const plan = tts.analyze(text);
+      logEl.textContent = JSON.stringify(
+        {
+          normalizedText: plan.normalizedText,
+          phrases: plan.accentPhrases.map((p) => ({
+            surface: p.surface,
+            reading: p.reading,
+            accent: p.accent,
+            devoicedMoras: p.moras.filter((m) => m.devoiced).map((m) => m.text),
+          })),
+          warnings: plan.warnings,
+        },
+        null,
+        2
+      );
+      await tts.speakPlan(plan);
+    });
+
+    document.getElementById('stopBtn').addEventListener('click', () => {
+      tts.stop();
+    });
+
+    document.getElementById('wavBtn').addEventListener('click', async () => {
+      const text = inputEl.value.trim();
+      if (!text) return;
+      const blob = await tts.synthesizeToWav(text);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'morasynth-vanilla.wav';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+  </script>
+</body>
+</html>
