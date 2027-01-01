@@ -63,6 +63,9 @@
     },
     "toast": {
       "wired": true
+    },
+    "select": {
+      "wired": false
     }
   },
   "sound": false,
@@ -129,6 +132,8 @@
     "components/ProgressBar.tsx": "609b0c178707481d",
     "components/SegmentedControl.module.css": "d224264b04dd18c2",
     "components/SegmentedControl.tsx": "89104d3f9766ab7d",
+    "components/Select.module.css": "2f10e41a8b9a0e52",
+    "components/Select.tsx": "17f6abbefc524024",
     "components/Skeleton.module.css": "1fdd5649d07af8cc",
     "components/Skeleton.tsx": "c7fe2b68103dfd5b",
     "components/Slider.module.css": "255f285b3c4e92e4",
@@ -159,7 +164,7 @@
     "icons/icons.tsx": "91579ed548a72d96",
     "icons/sets/create.tsx": "3ebd4e96841cc129",
     "icons/switchable.tsx": "05aafed4a6bd1c70",
-    "index.ts": "e99e055a718d4232",
+    "index.ts": "ae5f6a3875a430c8",
     "kit/core/controller.ts": "b927182a34b3a034",
     "kit/core/dispatcher.ts": "ca089376180b5665",
     "kit/core/engine.ts": "6a0e171c99064143",

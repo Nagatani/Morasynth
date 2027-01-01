@@ -15,6 +15,7 @@ export * from './components/Heading';
 export * from './components/IconButton';
 export * from './components/ProgressBar';
 export * from './components/SegmentedControl';
+export * from './components/Select';
 export * from './components/Slider';
 export * from './components/Switch';
 export * from './components/Tabs';

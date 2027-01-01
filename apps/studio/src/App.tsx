@@ -34,6 +34,7 @@ import { VisualizerCanvas } from './components/VisualizerCanvas';
 import { AccentEditor } from './components/AccentEditor';
 import { VoicePanel } from './components/VoicePanel';
 import { VowelPad } from './components/VowelPad';
+import { WebSpeechCompare } from './components/WebSpeechCompare';
 
 const STORAGE_KEY = 'morasynth-studio-settings-v1';
 
@@ -94,6 +95,7 @@ export function App() {
   const [plan, setPlan] = useState<UtterancePlan | null>(null);
   const [activeMora, setActiveMora] = useState<{ phraseIndex: number; moraIndex: number } | null>(null);
   const [activePadVowel, setActivePadVowel] = useState<Vowel | null>(null);
+  const [webSpeechStopSignal, setWebSpeechStopSignal] = useState(0);
 
   const loopRef = useRef(loopEnabled);
   loopRef.current = loopEnabled;
@@ -244,15 +246,32 @@ export function App() {
   );
 
   const handlePlay = async () => {
+    setWebSpeechStopSignal((n) => n + 1);
     await tts.resume();
     if (plan) {
-      tts.speakPlan(plan);
+      await tts.speakPlan(plan);
     } else if (text.trim()) {
-      tts.speak(text);
+      await tts.speak(text);
     }
   };
 
   const handleStop = () => {
+    setLoopEnabled(false);
+    setWebSpeechStopSignal((n) => n + 1);
+    tts.stop();
+  };
+
+  const handlePlayMorasynthOnce = async () => {
+    setLoopEnabled(false);
+    await tts.resume();
+    if (plan) {
+      await tts.speakPlan(plan);
+    } else if (text.trim()) {
+      await tts.speak(text);
+    }
+  };
+
+  const handleStopMorasynthOnly = () => {
     setLoopEnabled(false);
     tts.stop();
   };
@@ -437,6 +456,16 @@ export function App() {
             activeVowel={activePadVowel}
             onStartVowel={handleStartPadVowel}
             onStopVowel={handleStopPadVowel}
+          />
+
+          <WebSpeechCompare
+            text={text}
+            speed={params.speed}
+            volume={params.volume}
+            isMorasynthPlaying={isPlaying}
+            onPlayMorasynth={handlePlayMorasynthOnce}
+            onStopMorasynth={handleStopMorasynthOnly}
+            stopSignal={webSpeechStopSignal}
           />
         </div>
 
