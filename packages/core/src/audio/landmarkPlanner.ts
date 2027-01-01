@@ -17,7 +17,7 @@ const NASAL_ZERO_MAP: Partial<Record<PhonemeSymbol, number>> = {
   N: 1150,
 };
 
-function getLocus(sym: PhonemeSymbol, nextVowel: Vowel): { f2: number; f3: number } | null {
+function getLocus(sym: PhonemeSymbol, nextVowel: Vowel): { f1?: number; f2: number; f3: number; tauMs?: number } | null {
   switch (sym) {
     case 'p':
     case 'b':
@@ -36,6 +36,23 @@ function getLocus(sym: PhonemeSymbol, nextVowel: Vowel): { f2: number; f3: numbe
     case 'ky':
     case 'gy':
       return { f2: 2350, f3: 2850 };
+    case 'y':
+      return { f1: 290, f2: 2250, f3: 3000, tauMs: 22 };
+    case 'w':
+      return { f1: 320, f2: 740, f3: 2280, tauMs: 22 };
+    case 'z':
+    case 's':
+    case 'ts':
+      return { f1: 280, f2: 1750, f3: 2650, tauMs: 14 };
+    case 'j':
+    case 'sh':
+    case 'ch':
+      return { f1: 280, f2: 2100, f3: 2850, tauMs: 16 };
+    case 'ny':
+    case 'my':
+    case 'hy':
+    case 'ry':
+      return { f2: 2180, f3: 2880, tauMs: 18 };
     default:
       return null;
   }
@@ -196,18 +213,23 @@ export function buildParadigmBFrames(
         aspiration = 0.34;
         aperiodicity = 0;
       } else if (spec.category === 'vowel') {
-        // Post-plosive Landmark: rapid 22ms F1 cutback + exponential Locus F2/F3 transition!
+        // Post-consonant Landmark: F1 cutback + exponential Locus/Glide F2/F3 transition!
         if (prevEv) {
           const locus = getLocus(prevEv.symbol, ev.symbol as Vowel);
           const msFromOnset = k * FRAME_STEP_MS;
-          if (locus && msFromOnset < 45) {
-            const decay = Math.exp(-msFromOnset / 14);
-            // F1 cutback (starts low near 220 Hz, rises sharply in 20ms)
-            f[0] = f[0] * (1 - 0.55 * decay) + 220 * shift * (0.55 * decay);
+          const isGlide = prevEv.symbol === 'y' || prevEv.symbol === 'w';
+          const windowMs = isGlide ? 60 : 45;
+          if (locus && msFromOnset < windowMs) {
+            const tau = locus.tauMs ?? 14;
+            const decay = Math.exp(-msFromOnset / tau);
+            const f1Target = locus.f1 ?? 220;
+            const f1Blend = isGlide ? 0.65 * decay : 0.55 * decay;
+            f[0] = f[0] * (1 - f1Blend) + f1Target * shift * f1Blend;
             f[1] = f[1] * (1 - decay) + locus.f2 * shift * decay;
-            f[2] = f[2] * (1 - 0.7 * decay) + locus.f3 * shift * (0.7 * decay);
-            // Slight post-release aspiration burst
-            aperiodicity = Math.min(0.45, baseAperiodicity + 0.16 * decay);
+            f[2] = f[2] * (1 - 0.72 * decay) + locus.f3 * shift * (0.72 * decay);
+            if (!isGlide) {
+              aperiodicity = Math.min(0.45, baseAperiodicity + 0.14 * decay);
+            }
           }
         }
         // Coarticulated nasal bleed on vowel edges adjacent to nasals
@@ -239,9 +261,11 @@ export function buildParadigmBFrames(
           f[0] = 220 * shift;
         } else if (pos < cr + br) {
           const burstEnv = Math.sin(Math.PI * ((pos - cr) / Math.max(0.05, br)));
-          voicing = spec.voiced ? spec.voiceGain * 0.75 * voicedMaster : 0;
-          fricGain = (spec.noiseGain ?? 0.45) * 0.52 * (0.4 + 0.6 * burstEnv);
+          voicing = spec.voiced ? spec.voiceGain * 0.52 * voicedMaster : 0;
+          const burstScale = spec.category === 'affricate' ? (spec.voiced ? 0.95 : 0.68) : 0.55;
+          fricGain = (spec.noiseGain ?? 0.45) * burstScale * (0.45 + 0.55 * burstEnv);
           aspiration = 0.12;
+          f[0] = spec.formants[0] * shift;
           const locus = getLocus(ev.symbol, nextVowel);
           if (locus) {
             f[1] = locus.f2 * shift;
@@ -270,6 +294,16 @@ export function buildParadigmBFrames(
         nasalZeroDepth = k === numFrames - 1 ? 0.25 : 0.94; // Abrupt release on final 5ms frame!
         voicing = 0.78 * voicedMaster;
         aperiodicity = 0.04;
+      } else if (spec.category === 'approximant') {
+        // Semivowel / Glide Landmark (/y/ high-F2 palatal, /w/ low-F2 labial):
+        // Strongly pull F1/F2/F3 to glide target (peaking mid-glide) then release smoothly into next vowel!
+        const glideBell = Math.sin(Math.PI * Math.pow(pos, 0.72));
+        const blend = 0.45 + 0.55 * glideBell;
+        f[0] = f[0] * (1 - blend) + spec.formants[0] * shift * blend;
+        f[1] = f[1] * (1 - blend) + spec.formants[1] * shift * blend;
+        f[2] = f[2] * (1 - blend * 0.85) + spec.formants[2] * shift * (blend * 0.85);
+        voicing = (0.94 - 0.14 * glideBell) * voicedMaster;
+        aperiodicity = baseAperiodicity + 0.04 * glideBell;
       } else if (spec.category === 'flap') {
         // Japanese Alveolar Tap /ɾ/ Landmark: crisp 15-20ms amplitude & F3 dip over vowel continuum!
         const tapBell = Math.sin(Math.PI * pos);
@@ -278,14 +312,30 @@ export function buildParadigmBFrames(
         f[2] = Math.max(1500 * shift, f[2] - 460 * shift * tapBell);
         aperiodicity = baseAperiodicity + 0.08 * tapBell;
       } else if (spec.category === 'fricative') {
-        // Fricative Landmark: shaped front-cavity noise overlapping into vowel onset
-        const env = Math.sin(Math.PI * Math.min(1, pos * 1.1));
-        voicing = spec.voiced ? spec.voiceGain * voicedMaster : 0;
-        fricGain =
-          (spec.noiseGain ?? 0.45) *
-          (spec.symbol === 'h' || spec.symbol === 'hy' ? 0.14 : 0.32) *
-          (0.55 + 0.45 * env);
-        aspiration = spec.symbol === 'h' || spec.symbol === 'hy' ? 0.28 : 0.04;
+        // Fricative Landmark: narrow vocal tract constriction + clear front-cavity frication!
+        const env = Math.sin(Math.PI * Math.min(1, pos * 1.05));
+        const isGlottalH = spec.symbol === 'h' || spec.symbol === 'hy';
+        if (!isGlottalH) {
+          // Pull formants to constriction target (critical for voiced /z, v/ so F1 drops to ~260 Hz!)
+          const constrict = 0.40 + 0.55 * env;
+          f[0] = f[0] * (1 - constrict) + spec.formants[0] * shift * constrict;
+          f[1] = f[1] * (1 - constrict * 0.85) + spec.formants[1] * shift * (constrict * 0.85);
+          f[2] = f[2] * (1 - constrict * 0.65) + spec.formants[2] * shift * (constrict * 0.65);
+        }
+        if (spec.voiced) {
+          // Voiced fricative (/z, v/): moderated voice bar + crisp voiced sibilant turbulence
+          voicing = spec.voiceGain * (0.68 - 0.24 * env) * voicedMaster;
+          fricGain = (spec.noiseGain ?? 0.34) * 1.25 * (0.45 + 0.55 * env);
+          aperiodicity = Math.min(0.55, baseAperiodicity + 0.22 * env);
+          aspiration = 0.05;
+        } else {
+          voicing = 0;
+          fricGain =
+            (spec.noiseGain ?? 0.45) *
+            (isGlottalH ? 0.20 : 0.56) *
+            (0.52 + 0.48 * env);
+          aspiration = isGlottalH ? 0.32 : 0.04;
+        }
       }
 
       let burstFreq = spec.noiseFreq ?? 3600;
