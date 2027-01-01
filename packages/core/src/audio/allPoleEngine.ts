@@ -55,11 +55,16 @@ export function buildParadigmAFrames(
   const phonemes = plan.phonemes;
   if (phonemes.length === 0) return frames;
 
+  let accMs = 0;
+  let emittedFrames = 0;
   for (let i = 0; i < phonemes.length; i++) {
     const ev: PhonemeEvent = phonemes[i];
     const spec = getPhonemeSpec(ev.symbol, vowelFormants);
     const durMs = Math.max(10, ev.durationMs / speed);
-    const numFrames = Math.max(2, Math.round(durMs / FRAME_STEP_MS));
+    accMs += durMs;
+    const targetEnd = Math.max(emittedFrames + 1, Math.round(accMs / FRAME_STEP_MS));
+    const numFrames = targetEnd - emittedFrames;
+    emittedFrames = targetEnd;
     const nasalHz = NASAL_ZERO_MAP[ev.symbol] ?? 0;
 
     for (let k = 0; k < numFrames; k++) {
@@ -265,11 +270,11 @@ export class AllPoleSynth {
   private phase = 0;
   private vibPhase = 0;
   private prevGlottal = 0;
-  private prevRad = 0;
   private dcState = 0;
   private lpOut = 0;
   private rng = 0x5f3759df;
   private cycleJitter = 1.0;
+  private cycleShimmer = 1.0;
 
   constructor(sampleRate: number) {
     this.sr = sampleRate;
@@ -315,6 +320,9 @@ export class AllPoleSynth {
     const vibRate = params.vibratoRate;
     const vibDepth = params.vibratoDepth;
     const jitAmount = 0.003 + params.jitter * 0.010;
+    const shimAmount = 0.012 + params.shimmer * 0.14;
+    const lpAlpha = 1 - Math.exp((-2 * Math.PI * 8500) / this.sr);
+    const dcAlpha = 1 - Math.exp((-2 * Math.PI * 28) / this.sr);
     const onsetSamples = Math.max(1, Math.floor(this.sr * 0.012));
 
     this.snapToTarget(computeFilterTargets(frames[0], this.sr));
@@ -375,10 +383,12 @@ export class AllPoleSynth {
         const vib = Math.sin(this.vibPhase) * this.curF0 * 0.06 * vibDepth;
         const f0 = Math.max(50, (this.curF0 + vib) * this.cycleJitter);
 
-        this.phase += f0 / this.sr;
+        const dPhase = f0 / this.sr;
+        this.phase += dPhase;
         if (this.phase >= 1) {
           this.phase -= 1;
           this.cycleJitter = 1 + this.nextNoise() * jitAmount;
+          this.cycleShimmer = Math.max(0.55, 1 + this.nextNoise() * shimAmount);
         }
 
         const oq = Math.max(0.32, Math.min(0.78, this.curOq));
@@ -387,14 +397,15 @@ export class AllPoleSynth {
           const x = this.phase / oq;
           glottal = Math.sin(Math.PI * Math.pow(x, 0.85)) * (1 - 0.35 * x);
         }
-        const gDeriv = glottal - this.prevGlottal;
+        // Single F0- and sample-rate-normalized glottal derivative (includes lip radiation -6 dB/oct)
+        const gDeriv = ((glottal - this.prevGlottal) / Math.max(1e-5, dPhase)) * this.cycleShimmer;
         this.prevGlottal = glottal;
 
         const white = this.nextNoise();
         const psNoise = white * this.curAperiodicity * (0.15 + 0.85 * Math.max(0, glottal)) * 0.22;
         const steadyAsp = white * this.curAspiration * 0.16;
 
-        let x = gDeriv * this.curVoicing * 14.0 + psNoise * this.curVoicing * 2.2 + steadyAsp * 2.0;
+        let x = gDeriv * this.curVoicing * 0.068 + psNoise * this.curVoicing * 1.45 + steadyAsp * 1.35;
         for (let m = 0; m < 5; m++) {
           const y = this.g[m] * x - this.a1[m] * this.y1[m] - this.a2[m] * this.y2[m];
           this.y2[m] = this.y1[m];
@@ -408,9 +419,6 @@ export class AllPoleSynth {
         this.nx1 = x;
         x = x * (1 - this.nMix) + nasalFiltered * this.nMix;
 
-        const rad = x - 0.82 * this.prevRad;
-        this.prevRad = x;
-
         const fy =
           this.fb0 * white +
           this.fb2 * this.fx2 -
@@ -422,14 +430,14 @@ export class AllPoleSynth {
         this.fy1 = fy;
         const fric = fy * this.curFricGain * 0.65;
 
-        const mixed = rad * 1.15 + fric;
-        // Gentle anti-click output smoothing (~9 kHz LPF) + DC blocker
-        this.lpOut += 0.68 * (mixed - this.lpOut);
+        const mixed = x * 1.15 + fric;
+        // Sample-rate-invariant gentle LPF (~8.5 kHz) + DC blocker (~28 Hz)
+        this.lpOut += lpAlpha * (mixed - this.lpOut);
         const dcBlocked = this.lpOut - this.dcState;
-        this.dcState += 0.004 * dcBlocked;
+        this.dcState += dcAlpha * dcBlocked;
 
         const onset = writeIdx < onsetSamples ? writeIdx / onsetSamples : 1.0;
-        out[writeIdx++] = Math.tanh(dcBlocked * 1.35) * vol * onset;
+        out[writeIdx++] = Math.tanh(dcBlocked * 1.25) * vol * onset;
       }
     }
 
@@ -471,11 +479,14 @@ class MorasynthAllPoleProcessor extends AudioWorkletProcessor {
     this.phase = 0;
     this.vibPhase = 0;
     this.prevGlottal = 0;
-    this.prevRad = 0;
     this.dcState = 0;
     this.lpOut = 0;
     this.rng = 0x5f3759df;
     this.cycleJitter = 1.0;
+    this.cycleShimmer = 1.0;
+    this.lpAlpha = 1 - Math.exp((-2 * Math.PI * 8500) / sampleRate);
+    this.dcAlpha = 1 - Math.exp((-2 * Math.PI * 28) / sampleRate);
+    this.sAlpha = 1 - Math.exp(-1 / (sampleRate * 0.006));
 
     this.mode = 'idle';
     this.frames = [];
@@ -486,7 +497,7 @@ class MorasynthAllPoleProcessor extends AudioWorkletProcessor {
     this.onsetSamples = Math.max(1, Math.floor(sampleRate * 0.012));
     this.stopping = false;
     this.fadeGain = 1.0;
-    this.params = { vibratoRate: 5.2, vibratoDepth: 0.06, jitter: 0.1, volume: 0.85 };
+    this.params = { vibratoRate: 5.2, vibratoDepth: 0.06, jitter: 0.1, shimmer: 0.1, volume: 0.85 };
 
     this.port.onmessage = (ev) => {
       const msg = ev.data;
@@ -624,7 +635,8 @@ class MorasynthAllPoleProcessor extends AudioWorkletProcessor {
 
     const p = this.params;
     const vol = p.volume * 0.92;
-    const jitAmount = 0.003 + p.jitter * 0.010;
+    const jitAmount = 0.003 + (p.jitter ?? 0.1) * 0.010;
+    const shimAmount = 0.012 + (p.shimmer ?? 0.1) * 0.14;
 
     for (let k = 0; k < out.length; k++) {
       if (this.stopping) {
@@ -665,7 +677,7 @@ class MorasynthAllPoleProcessor extends AudioWorkletProcessor {
           }
         }
       } else {
-        const sAlpha = 0.004;
+        const sAlpha = this.sAlpha;
         for (let m = 0; m < 5; m++) {
           this.a1[m] += sAlpha * (this.tA1[m] - this.a1[m]);
           this.a2[m] += sAlpha * (this.tA2[m] - this.a2[m]);
@@ -684,10 +696,12 @@ class MorasynthAllPoleProcessor extends AudioWorkletProcessor {
       const vib = Math.sin(this.vibPhase) * this.curF0 * 0.06 * p.vibratoDepth;
       const f0 = Math.max(50, (this.curF0 + vib) * this.cycleJitter);
 
-      this.phase += f0 / sampleRate;
+      const dPhase = f0 / sampleRate;
+      this.phase += dPhase;
       if (this.phase >= 1) {
         this.phase -= 1;
         this.cycleJitter = 1 + this.nextNoise() * jitAmount;
+        this.cycleShimmer = Math.max(0.55, 1 + this.nextNoise() * shimAmount);
       }
 
       let glottal = 0;
@@ -695,14 +709,14 @@ class MorasynthAllPoleProcessor extends AudioWorkletProcessor {
         const x = this.phase / oq;
         glottal = Math.sin(Math.PI * Math.pow(x, 0.85)) * (1 - 0.35 * x);
       }
-      const gDeriv = glottal - this.prevGlottal;
+      const gDeriv = ((glottal - this.prevGlottal) / Math.max(1e-5, dPhase)) * this.cycleShimmer;
       this.prevGlottal = glottal;
 
       const white = this.nextNoise();
       const psNoise = white * this.curAp * (0.15 + 0.85 * Math.max(0, glottal)) * 0.22;
       const steadyAsp = white * this.curAsp * 0.16;
 
-      let x = gDeriv * this.curVoicing * 14.0 + psNoise * this.curVoicing * 2.2 + steadyAsp * 2.0;
+      let x = gDeriv * this.curVoicing * 0.068 + psNoise * this.curVoicing * 1.45 + steadyAsp * 1.35;
       for (let m = 0; m < 5; m++) {
         const y = this.g[m] * x - this.a1[m] * this.y1[m] - this.a2[m] * this.y2[m];
         this.y2[m] = this.y1[m];
@@ -715,21 +729,18 @@ class MorasynthAllPoleProcessor extends AudioWorkletProcessor {
       this.nx1 = x;
       x = x * (1 - this.nMix) + nasalFiltered * this.nMix;
 
-      const rad = x - 0.82 * this.prevRad;
-      this.prevRad = x;
-
       const fy = this.fb0 * white + this.fb2 * this.fx2 - this.fa1 * this.fy1 - this.fa2 * this.fy2;
       this.fx2 = this.fx1; this.fx1 = white; this.fy2 = this.fy1; this.fy1 = fy;
       const fric = fy * this.curFric * 0.65;
 
-      const mixed = rad * 1.15 + fric;
-      this.lpOut += 0.68 * (mixed - this.lpOut);
+      const mixed = x * 1.15 + fric;
+      this.lpOut += this.lpAlpha * (mixed - this.lpOut);
       const dcBlocked = this.lpOut - this.dcState;
-      this.dcState += 0.004 * dcBlocked;
+      this.dcState += this.dcAlpha * dcBlocked;
 
       const onset = this.elapsedSamples < this.onsetSamples ? this.elapsedSamples / this.onsetSamples : 1.0;
       this.elapsedSamples++;
-      out[k] = Math.tanh(dcBlocked * 1.35) * vol * this.fadeGain * onset;
+      out[k] = Math.tanh(dcBlocked * 1.25) * vol * this.fadeGain * onset;
     }
 
     return true;

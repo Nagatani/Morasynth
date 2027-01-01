@@ -228,13 +228,18 @@ export function buildParadigmDFrames(
   const frames: AllPoleFrame[] = [];
   if (phonemes.length === 0) return frames;
 
+  let accMs = 0;
+  let emittedFrames = 0;
   for (let i = 0; i < phonemes.length; i++) {
     const ev: PhonemeEvent = phonemes[i];
     const prevEv = i > 0 ? phonemes[i - 1] : null;
     const nextEv = i < phonemes.length - 1 ? phonemes[i + 1] : null;
     const spec = getPhonemeSpec(ev.symbol, vowelFormants);
     const durMs = Math.max(10, ev.durationMs / speed);
-    const numFrames = Math.max(2, Math.round(durMs / FRAME_STEP_MS));
+    accMs += durMs;
+    const targetEnd = Math.max(emittedFrames + 1, Math.round(accMs / FRAME_STEP_MS));
+    const numFrames = targetEnd - emittedFrames;
+    emittedFrames = targetEnd;
     const nasalHz = NASAL_ZERO_MAP[ev.symbol] ?? 0;
 
     const prevClass = isVowel(ev.symbol) ? classifyConsonant(prevEv?.symbol) : 'vowel_only';

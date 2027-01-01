@@ -508,6 +508,8 @@ export class KellyLochbaumSynth {
   private hpState = 0;
   private prevRawNoise = 0;
   private rng = 0x5f3759df;
+  private cycleJitter = 1.0;
+  private cycleShimmer = 1.0;
 
   constructor(sampleRate: number) {
     this.sampleRate = sampleRate;
@@ -532,31 +534,29 @@ export class KellyLochbaumSynth {
     const M = NASAL_SECTIONS;
 
     // 1. Glottal boundary reflection
-    this.newR[0] = this.L[0] * 0.74 + glottalSample;
+    this.newR[0] = this.L[0] * 0.82 + glottalSample;
 
-    // 2. Main vocal tract junctions
+    // 2. Main vocal tract junctions (volume-velocity Kelly-Lochbaum scattering)
     for (let i = 1; i < N; i++) {
       const a0 = this.diam[i - 1] * this.diam[i - 1] + 0.002;
       const a1 = this.diam[i] * this.diam[i] + 0.002;
       const r = (a0 - a1) / (a0 + a1);
       const w = r * (this.R[i - 1] + this.L[i]);
-      this.newR[i] = (this.R[i - 1] - w) * 0.996;
-      this.newL[i - 1] = (this.L[i] + w) * 0.996;
+      this.newR[i] = (this.R[i - 1] - w) * 0.9985;
+      this.newL[i - 1] = (this.L[i] + w) * 0.9985;
     }
 
-    // 3. Velar 3-way junction coupling oral tract to nasal tract
+    // 3. Velar 3-way volume-velocity junction coupling oral tract to nasal tract
     const vIdx = VELUM_INDEX;
     const aOralLeft = this.diam[vIdx - 1] * this.diam[vIdx - 1] + 0.002;
     const aOralRight = this.diam[vIdx] * this.diam[vIdx] + 0.002;
     const aVelum = this.velum * this.velum;
     const aSum = aOralLeft + aOralRight + aVelum;
     if (aVelum > 0.001) {
-      const pJunction =
-        (2 * (aOralLeft * this.R[vIdx - 1] + aOralRight * this.L[vIdx] + aVelum * this.noseL[0])) /
-        aSum;
-      this.newL[vIdx - 1] = (pJunction - this.R[vIdx - 1]) * 0.992;
-      this.newR[vIdx] = (pJunction - this.L[vIdx]) * 0.992;
-      this.newNoseR[0] = (pJunction - this.noseL[0]) * 0.992;
+      const uJ = (2 * (this.R[vIdx - 1] + this.L[vIdx] + this.noseL[0])) / aSum;
+      this.newL[vIdx - 1] = (aOralLeft * uJ - this.R[vIdx - 1]) * 0.996;
+      this.newR[vIdx] = (aOralRight * uJ - this.L[vIdx]) * 0.996;
+      this.newNoseR[0] = (aVelum * uJ - this.noseL[0]) * 0.995;
     } else {
       this.newNoseR[0] = this.noseL[0] * 0.6;
     }
@@ -567,13 +567,13 @@ export class KellyLochbaumSynth {
       const a1 = this.noseDiam[i] * this.noseDiam[i] + 0.002;
       const r = (a0 - a1) / (a0 + a1);
       const w = r * (this.noseR[i - 1] + this.noseL[i]);
-      this.newNoseR[i] = (this.noseR[i - 1] - w) * 0.993;
-      this.newNoseL[i - 1] = (this.noseL[i] + w) * 0.993;
+      this.newNoseR[i] = (this.noseR[i - 1] - w) * 0.9965;
+      this.newNoseL[i - 1] = (this.noseL[i] + w) * 0.9965;
     }
-    this.newNoseL[M - 1] = this.noseR[M - 1] * -0.82;
+    this.newNoseL[M - 1] = this.noseR[M - 1] * -0.86;
 
     // 5. Lip boundary reflection
-    this.newL[N - 1] = this.R[N - 1] * -0.84;
+    this.newL[N - 1] = this.R[N - 1] * -0.89;
 
     // 6. Localized frication turbulence injection at consonant constriction
     if (fricSample !== 0 && this.fricIdx >= 1 && this.fricIdx < N - 1) {
@@ -608,12 +608,18 @@ export class KellyLochbaumSynth {
     if (segments.length === 0) return output;
 
     const shift = Math.max(0.6, Math.min(1.6, params.formantShift));
+    const tractStep = shift * (44100 / this.sampleRate);
     const tilt = Math.max(0, Math.min(1, params.spectralTilt));
     const openQuotient = 0.64 - tilt * 0.16;
     const voicedMaster = Math.max(0, 1 - Math.max(0, params.breathiness - 0.5) * 1.9);
     const baseBreath = 0.015 + params.breathiness * 0.28;
-    const smoothAlpha = Math.max(0.0012, 0.0065 - params.coarticulation * 0.0042);
-    const gainAlpha = 0.008;
+    const srScale = 44100 / this.sampleRate;
+    const smoothAlpha = Math.max(0.0012, 0.0065 - params.coarticulation * 0.0042) * srScale;
+    const gainAlpha = 0.008 * srScale;
+    const lpAlpha = 1 - Math.exp((-2 * Math.PI * 5200) / this.sampleRate);
+    const dcAlpha = 1 - Math.exp((-2 * Math.PI * 28) / this.sampleRate);
+    const jitAmount = 0.003 + params.jitter * 0.010;
+    const shimAmount = 0.012 + params.shimmer * 0.14;
     const vol = params.volume * 0.85;
 
     let segIdx = 0;
@@ -661,16 +667,19 @@ export class KellyLochbaumSynth {
       this.aspiration += gainAlpha * (tgtAsp - this.aspiration);
       this.frication += gainAlpha * (tgtFric - this.frication);
 
-      // F0 with vibrato and micro-jitter
+      // F0 with vibrato and cycle-synchronous micro-jitter
       const baseF0 = seg.f0Start + (seg.f0End - seg.f0Start) * segPos;
       this.vibPhase += (2 * Math.PI * params.vibratoRate) / this.sampleRate;
       const vib = Math.sin(this.vibPhase) * baseF0 * 0.06 * params.vibratoDepth;
-      const jit = this.nextNoise() * baseF0 * 0.008 * params.jitter;
-      const f0 = Math.max(50, baseF0 + vib + jit);
+      const f0 = Math.max(50, (baseF0 + vib) * this.cycleJitter);
 
-      // Rosenberg-B glottal pulse generator
+      // Rosenberg-B glottal pulse generator with cycle-synchronous jitter & shimmer
       this.glottalPhase += f0 / this.sampleRate;
-      if (this.glottalPhase >= 1) this.glottalPhase -= 1;
+      if (this.glottalPhase >= 1) {
+        this.glottalPhase -= 1;
+        this.cycleJitter = 1 + this.nextNoise() * jitAmount;
+        this.cycleShimmer = Math.max(0.55, 1 + this.nextNoise() * shimAmount);
+      }
 
       let glottal = 0;
       if (this.glottalPhase < openQuotient) {
@@ -682,11 +691,12 @@ export class KellyLochbaumSynth {
       const hpNoise = rawNoise - this.prevRawNoise;
       this.prevRawNoise = rawNoise;
 
-      const glottalExc = glottal * this.voicing * 0.95 + rawNoise * this.aspiration * 0.25;
+      const glottalExc =
+        glottal * this.voicing * this.cycleShimmer * 0.85 + rawNoise * this.aspiration * 0.25;
       const fricExc = hpNoise * this.frication * 0.28;
 
-      // Vocal tract length scaling via fractional lattice stepping
-      this.tractPhase += shift;
+      // Sample-rate-invariant vocal tract length scaling via fractional lattice stepping
+      this.tractPhase += tractStep;
       while (this.tractPhase >= 1.0) {
         this.prevTractOut = this.currTractOut;
         this.currTractOut = this.stepLattice(glottalExc, fricExc);
@@ -694,12 +704,12 @@ export class KellyLochbaumSynth {
       }
       const interp = this.prevTractOut + (this.currTractOut - this.prevTractOut) * this.tractPhase;
 
-      // Warmth low-pass + DC blocker + soft tanh limiter
-      this.lpState += 0.42 * (interp - this.lpState);
+      // Sample-rate-invariant warmth low-pass + DC blocker + soft tanh limiter
+      this.lpState += lpAlpha * (interp - this.lpState);
       const dcBlocked = this.lpState - this.hpState;
-      this.hpState += 0.004 * dcBlocked;
+      this.hpState += dcAlpha * dcBlocked;
 
-      output[n] = Math.tanh(dcBlocked * 1.45) * vol;
+      output[n] = Math.tanh(dcBlocked * 1.35) * vol;
     }
 
     return output;

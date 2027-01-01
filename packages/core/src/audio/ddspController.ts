@@ -108,9 +108,7 @@ function buildCalibratedDdspWeights(): DdspWeights {
   bHid[8] = -0.6;
 
   // Output projections:
-  // 0: ΔF0 (scaled by 18 Hz)
-  setOut(0, 0, 0.65);
-  setOut(0, 1, -0.45);
+  // 0: ΔF0 (interrogative terminal lift only; microprosody is already applied in phonemeConverter)
   setOut(0, 8, 0.55);
 
   // 1: ΔF1 (scaled by 65 Hz)
@@ -255,9 +253,9 @@ export function buildParadigmCFrames(
       y[o] = Math.tanh(sum);
     }
 
-    // Apply neural trajectory deltas to voiced vowel frames
+    // Apply neural trajectory deltas to voiced vowels and (at gentler weight) voiced consonants/nasals
     if (isVowel(ev.symbol) && !ev.devoiced) {
-      frame.f0 = Math.max(55, Math.min(580, frame.f0 + y[0] * 18));
+      frame.f0 = Math.max(55, Math.min(580, frame.f0 + y[0] * 14));
       frame.f[0] = Math.max(180 * shift, frame.f[0] + y[1] * 65 * shift);
       frame.f[1] = Math.max(550 * shift, frame.f[1] + y[2] * 180 * shift);
       frame.f[2] = Math.max(1500 * shift, frame.f[2] + y[3] * 160 * shift);
@@ -265,6 +263,11 @@ export function buildParadigmCFrames(
       frame.bw[1] = Math.max(50, frame.bw[1] + y[5] * 55);
       frame.openQuotient = Math.max(0.34, Math.min(0.76, frame.openQuotient + y[6] * 0.10));
       frame.aperiodicity = Math.max(0.03, Math.min(0.65, frame.aperiodicity + y[7] * 0.18));
+    } else if (spec.voiced && spec.category !== 'pause' && spec.category !== 'sokuon') {
+      frame.f[1] = Math.max(550 * shift, frame.f[1] + y[2] * 85 * shift);
+      frame.f[2] = Math.max(1500 * shift, frame.f[2] + y[3] * 75 * shift);
+      frame.bw[0] = Math.max(35, frame.bw[0] + y[4] * 18);
+      frame.openQuotient = Math.max(0.34, Math.min(0.76, frame.openQuotient + y[6] * 0.05));
     }
   }
 

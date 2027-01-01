@@ -131,15 +131,15 @@ class MorasynthArticulatoryProcessor extends AudioWorkletProcessor {
     const N = this.N;
     const M = this.M;
 
-    this.newR[0] = this.L[0] * 0.74 + glottalSample;
+    this.newR[0] = this.L[0] * 0.82 + glottalSample;
 
     for (let i = 1; i < N; i++) {
       const a0 = this.diam[i - 1] * this.diam[i - 1] + 0.002;
       const a1 = this.diam[i] * this.diam[i] + 0.002;
       const r = (a0 - a1) / (a0 + a1);
       const w = r * (this.R[i - 1] + this.L[i]);
-      this.newR[i] = (this.R[i - 1] - w) * 0.996;
-      this.newL[i - 1] = (this.L[i] + w) * 0.996;
+      this.newR[i] = (this.R[i - 1] - w) * 0.9985;
+      this.newL[i - 1] = (this.L[i] + w) * 0.9985;
     }
 
     const vIdx = this.velumIdx;
@@ -148,12 +148,10 @@ class MorasynthArticulatoryProcessor extends AudioWorkletProcessor {
     const aVelum = this.velum * this.velum;
     const aSum = aOralLeft + aOralRight + aVelum;
     if (aVelum > 0.001) {
-      const pJ =
-        (2 * (aOralLeft * this.R[vIdx - 1] + aOralRight * this.L[vIdx] + aVelum * this.noseL[0])) /
-        aSum;
-      this.newL[vIdx - 1] = (pJ - this.R[vIdx - 1]) * 0.992;
-      this.newR[vIdx] = (pJ - this.L[vIdx]) * 0.992;
-      this.newNoseR[0] = (pJ - this.noseL[0]) * 0.992;
+      const uJ = (2 * (this.R[vIdx - 1] + this.L[vIdx] + this.noseL[0])) / aSum;
+      this.newL[vIdx - 1] = (aOralLeft * uJ - this.R[vIdx - 1]) * 0.996;
+      this.newR[vIdx] = (aOralRight * uJ - this.L[vIdx]) * 0.996;
+      this.newNoseR[0] = (aVelum * uJ - this.noseL[0]) * 0.995;
     } else {
       this.newNoseR[0] = this.noseL[0] * 0.6;
     }
@@ -163,11 +161,11 @@ class MorasynthArticulatoryProcessor extends AudioWorkletProcessor {
       const a1 = this.noseDiam[i] * this.noseDiam[i] + 0.002;
       const r = (a0 - a1) / (a0 + a1);
       const w = r * (this.noseR[i - 1] + this.noseL[i]);
-      this.newNoseR[i] = (this.noseR[i - 1] - w) * 0.993;
-      this.newNoseL[i - 1] = (this.noseL[i] + w) * 0.993;
+      this.newNoseR[i] = (this.noseR[i - 1] - w) * 0.9965;
+      this.newNoseL[i - 1] = (this.noseL[i] + w) * 0.9965;
     }
-    this.newNoseL[M - 1] = this.noseR[M - 1] * -0.82;
-    this.newL[N - 1] = this.R[N - 1] * -0.84;
+    this.newNoseL[M - 1] = this.noseR[M - 1] * -0.86;
+    this.newL[N - 1] = this.R[N - 1] * -0.89;
 
     if (fricSample !== 0 && this.fricIdx >= 1 && this.fricIdx < N - 1) {
       this.newR[this.fricIdx] += fricSample * 0.5;
@@ -203,8 +201,11 @@ class MorasynthArticulatoryProcessor extends AudioWorkletProcessor {
     const openQuotient = 0.64 - tilt * 0.16;
     const voicedMaster = Math.max(0, 1 - Math.max(0, p.breathiness - 0.5) * 1.9);
     const baseBreath = 0.015 + p.breathiness * 0.28;
-    const smoothAlpha = Math.max(0.0012, 0.0065 - p.coarticulation * 0.0042);
-    const gainAlpha = 0.008;
+    const srScale = 44100 / sampleRate;
+    const smoothAlpha = Math.max(0.0012, 0.0065 - p.coarticulation * 0.0042) * srScale;
+    const gainAlpha = 0.008 * srScale;
+    const lpAlpha = 1 - Math.exp((-2 * Math.PI * 5200) / sampleRate);
+    const dcAlpha = 1 - Math.exp((-2 * Math.PI * 28) / sampleRate);
     const vol = p.volume * 0.85;
 
     for (let k = 0; k < out.length; k++) {
@@ -283,11 +284,14 @@ class MorasynthArticulatoryProcessor extends AudioWorkletProcessor {
 
       this.vibPhase += (2 * Math.PI * p.vibratoRate) / sampleRate;
       const vib = Math.sin(this.vibPhase) * baseF0 * 0.06 * p.vibratoDepth;
-      const jit = this.nextNoise() * baseF0 * 0.008 * p.jitter;
-      const f0 = Math.max(50, baseF0 + vib + jit);
+      const f0 = Math.max(50, (baseF0 + vib) * (this.cycleJitter || 1.0));
 
       this.glottalPhase += f0 / sampleRate;
-      if (this.glottalPhase >= 1) this.glottalPhase -= 1;
+      if (this.glottalPhase >= 1) {
+        this.glottalPhase -= 1;
+        this.cycleJitter = 1 + this.nextNoise() * (0.003 + (p.jitter ?? 0.1) * 0.010);
+        this.cycleShimmer = Math.max(0.55, 1 + this.nextNoise() * (0.012 + (p.shimmer ?? 0.1) * 0.14));
+      }
 
       let glottal = 0;
       if (this.glottalPhase < openQuotient) {
@@ -299,10 +303,11 @@ class MorasynthArticulatoryProcessor extends AudioWorkletProcessor {
       const hpNoise = rawNoise - this.prevRawNoise;
       this.prevRawNoise = rawNoise;
 
-      const glottalExc = glottal * this.voicing * 0.95 + rawNoise * this.aspiration * 0.25;
+      const glottalExc =
+        glottal * this.voicing * (this.cycleShimmer || 1.0) * 0.85 + rawNoise * this.aspiration * 0.25;
       const fricExc = hpNoise * this.frication * 0.28;
 
-      this.tractPhase += shift;
+      this.tractPhase += shift * (44100 / sampleRate);
       while (this.tractPhase >= 1.0) {
         this.prevTractOut = this.currTractOut;
         this.currTractOut = this.stepLattice(glottalExc, fricExc);
@@ -310,11 +315,11 @@ class MorasynthArticulatoryProcessor extends AudioWorkletProcessor {
       }
       const interp = this.prevTractOut + (this.currTractOut - this.prevTractOut) * this.tractPhase;
 
-      this.lpState += 0.42 * (interp - this.lpState);
+      this.lpState += lpAlpha * (interp - this.lpState);
       const dcBlocked = this.lpState - this.hpState;
-      this.hpState += 0.004 * dcBlocked;
+      this.hpState += dcAlpha * dcBlocked;
 
-      out[k] = Math.tanh(dcBlocked * 1.45) * vol * this.fadeGain;
+      out[k] = Math.tanh(dcBlocked * 1.35) * vol * this.fadeGain;
     }
 
     return true;

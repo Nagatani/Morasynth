@@ -72,11 +72,13 @@ export function buildParadigmBFrames(
     endFrame: number;
   }> = [];
   let totalFrames = 0;
+  let accMs = 0;
   for (const ev of phonemes) {
     const durMs = Math.max(10, ev.durationMs / speed);
-    const n = Math.max(2, Math.round(durMs / FRAME_STEP_MS));
-    spans.push({ ev, startFrame: totalFrames, endFrame: totalFrames + n });
-    totalFrames += n;
+    accMs += durMs;
+    const targetEnd = Math.max(totalFrames + 1, Math.round(accMs / FRAME_STEP_MS));
+    spans.push({ ev, startFrame: totalFrames, endFrame: targetEnd });
+    totalFrames = targetEnd;
   }
 
   // --- Layer 1: Compute continuous underlying Vowel Continuum (anchors at vowel centers) ---
