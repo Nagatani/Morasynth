@@ -1,0 +1,191 @@
+import { describe, it, expect, vi } from 'vitest';
+import {
+  DEFAULT_PHONEME_TABLE,
+  DEFAULT_VOWEL_FORMANTS,
+  cloneVowelFormants,
+  getPhonemeSpec,
+} from './phonemeTable.js';
+import { VOICE_PRESETS, DEFAULT_VOICE_PARAMS, clampVoiceParams } from './presets.js';
+import { encodePcmToWav } from './wavEncoder.js';
+import { scheduleUtterance, ContinuousVowelVoice } from './formantEngine.js';
+import type { UtterancePlan } from '../types.js';
+
+function createMockAudioParam(initial = 0) {
+  return {
+    value: initial,
+    setValueAtTime: vi.fn(),
+    linearRampToValueAtTime: vi.fn(),
+    exponentialRampToValueAtTime: vi.fn(),
+    setTargetAtTime: vi.fn(),
+    cancelScheduledValues: vi.fn(),
+  };
+}
+
+function createMockAudioContext() {
+  const createdNodes: Array<{
+    type: string;
+    connected: boolean;
+    disconnected: boolean;
+    stopped?: boolean;
+  }> = [];
+
+  const makeNode = (type: string, extra: Record<string, unknown> = {}) => {
+    const tracker = { type, connected: false, disconnected: false, stopped: false };
+    createdNodes.push(tracker);
+    return {
+      ...extra,
+      connect: vi.fn(() => {
+        tracker.connected = true;
+      }),
+      disconnect: vi.fn(() => {
+        tracker.disconnected = true;
+      }),
+      start: vi.fn(),
+      stop: vi.fn(() => {
+        tracker.stopped = true;
+      }),
+    };
+  };
+
+  const destination = makeNode('destination');
+
+  const ctx = {
+    sampleRate: 44100,
+    currentTime: 0,
+    state: 'running',
+    destination,
+    createPeriodicWave: vi.fn(() => ({})),
+    createBuffer: vi.fn((_ch: number, len: number, sr: number) => {
+      const data = new Float32Array(len);
+      return {
+        numberOfChannels: 1,
+        length: len,
+        sampleRate: sr,
+        getChannelData: () => data,
+      };
+    }),
+    createOscillator: vi.fn(() =>
+      makeNode('oscillator', {
+        type: 'sine',
+        frequency: createMockAudioParam(220),
+        setPeriodicWave: vi.fn(),
+      })
+    ),
+    createBufferSource: vi.fn(() =>
+      makeNode('bufferSource', {
+        buffer: null,
+        loop: false,
+      })
+    ),
+    createGain: vi.fn(() =>
+      makeNode('gain', {
+        gain: createMockAudioParam(1),
+      })
+    ),
+    createBiquadFilter: vi.fn(() =>
+      makeNode('biquadFilter', {
+        type: 'bandpass',
+        frequency: createMockAudioParam(1000),
+        Q: createMockAudioParam(5),
+      })
+    ),
+    createDynamicsCompressor: vi.fn(() =>
+      makeNode('compressor', {
+        threshold: createMockAudioParam(-14),
+        knee: createMockAudioParam(12),
+        ratio: createMockAudioParam(6),
+        attack: createMockAudioParam(0.003),
+        release: createMockAudioParam(0.12),
+      })
+    ),
+  };
+
+  return { ctx: ctx as unknown as AudioContext, createdNodes, destination: destination as unknown as AudioNode };
+}
+
+describe('Audio core modules', () => {
+  it('exports 7 voice presets within valid bounds', () => {
+    const keys = Object.keys(VOICE_PRESETS);
+    expect(keys.length).toBeGreaterThanOrEqual(7);
+    for (const preset of Object.values(VOICE_PRESETS)) {
+      const clamped = clampVoiceParams(preset.params);
+      expect(clamped).toEqual(preset.params);
+    }
+  });
+
+  it('merges custom vowel formants cleanly in getPhonemeSpec', () => {
+    const custom = cloneVowelFormants(DEFAULT_VOWEL_FORMANTS);
+    custom.a.f1 = 810;
+    custom.a.f2 = 1310;
+    const spec = getPhonemeSpec('a', custom);
+    expect(spec.formants[0]).toBe(810);
+    expect(spec.formants[1]).toBe(1310);
+    expect(DEFAULT_PHONEME_TABLE.a.formants[0]).toBe(750);
+  });
+
+  it('encodes 16-bit PCM WAV with valid RIFF/WAVE header', () => {
+    const sr = 22050;
+    const samples = new Float32Array(sr / 10);
+    for (let i = 0; i < samples.length; i++) {
+      samples[i] = Math.sin((2 * Math.PI * 440 * i) / sr);
+    }
+    const wav = encodePcmToWav([samples], sr);
+    expect(wav.byteLength).toBe(44 + samples.length * 2);
+
+    const view = new DataView(wav);
+    const riff = String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3));
+    const wave = String.fromCharCode(view.getUint8(8), view.getUint8(9), view.getUint8(10), view.getUint8(11));
+    expect(riff).toBe('RIFF');
+    expect(wave).toBe('WAVE');
+    expect(view.getUint16(20, true)).toBe(1); // PCM
+    expect(view.getUint16(22, true)).toBe(1); // mono
+    expect(view.getUint32(24, true)).toBe(sr);
+    expect(view.getUint16(34, true)).toBe(16); // 16-bit
+  });
+
+  it('schedules utterance and cleans up all nodes on stop()', () => {
+    const { ctx, createdNodes, destination } = createMockAudioContext();
+    const plan: UtterancePlan = {
+      text: 'きた',
+      normalizedText: 'きた',
+      accentPhrases: [],
+      phonemes: [
+        { symbol: 'k', durationMs: 70, startTimeMs: 0, endTimeMs: 70, voiced: false, f0Start: 200, f0End: 200, phraseIndex: 0, moraIndex: 0 },
+        { symbol: 'i', durationMs: 100, startTimeMs: 70, endTimeMs: 170, voiced: false, devoiced: true, f0Start: 200, f0End: 220, phraseIndex: 0, moraIndex: 0 },
+        { symbol: 't', durationMs: 65, startTimeMs: 170, endTimeMs: 235, voiced: false, f0Start: 220, f0End: 220, phraseIndex: 0, moraIndex: 1 },
+        { symbol: 'a', durationMs: 115, startTimeMs: 235, endTimeMs: 350, voiced: true, f0Start: 220, f0End: 185, phraseIndex: 0, moraIndex: 1 },
+      ],
+      f0Curve: [],
+      totalDurationMs: 350,
+      warnings: [],
+      isInterrogative: false,
+    };
+
+    const playback = scheduleUtterance(ctx, destination, plan, DEFAULT_VOICE_PARAMS, DEFAULT_VOWEL_FORMANTS, 0);
+    expect(playback.durationSec).toBeGreaterThan(0.3);
+    expect(createdNodes.length).toBeGreaterThan(10);
+
+    playback.stop();
+    // All oscillators/sources should be stopped
+    const sources = createdNodes.filter((n) => n.type === 'oscillator' || n.type === 'bufferSource');
+    expect(sources.length).toBe(6);
+    expect(sources.every((s) => s.stopped)).toBe(true);
+  });
+
+  it('supports click-free ContinuousVowelVoice parameter updates and stop()', () => {
+    const { ctx, destination } = createMockAudioContext();
+    const voice = new ContinuousVowelVoice(
+      ctx,
+      destination,
+      'a',
+      DEFAULT_VOICE_PARAMS,
+      DEFAULT_VOWEL_FORMANTS
+    );
+    voice.updateParams({ ...DEFAULT_VOICE_PARAMS, pitch: 260, spectralTilt: 0.75 });
+    voice.setVowel('i');
+    voice.stop();
+    // Second stop is a safe no-op
+    voice.stop();
+    expect(ctx.createPeriodicWave).toHaveBeenCalledTimes(2);
+  });
+});
