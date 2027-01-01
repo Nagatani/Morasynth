@@ -1,6 +1,12 @@
 export type Vowel = 'a' | 'i' | 'u' | 'e' | 'o';
 
-export type SynthesisMode = 'formant' | 'articulatory';
+export type SynthesisMode =
+  | 'formant'
+  | 'articulatory'
+  | 'allpole'
+  | 'landmark'
+  | 'ddsp'
+  | 'template';
 
 export interface FormantEnhancements {
   /** 1. Cascade (series F1->F5 peaking) voiced branch + parallel frication branch (Klatt 80 hybrid) */

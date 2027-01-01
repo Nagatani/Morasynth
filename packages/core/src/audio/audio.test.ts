@@ -9,6 +9,10 @@ import { VOICE_PRESETS, DEFAULT_VOICE_PARAMS, clampVoiceParams } from './presets
 import { encodePcmToWav } from './wavEncoder.js';
 import { scheduleUtterance, ContinuousVowelVoice } from './formantEngine.js';
 import { buildArticulatorySegments, KellyLochbaumSynth } from './articulatoryTract.js';
+import { AllPoleSynth, buildParadigmAFrames } from './allPoleEngine.js';
+import { buildParadigmBFrames } from './landmarkPlanner.js';
+import { buildParadigmCFrames } from './ddspController.js';
+import { buildParadigmDFrames } from './cvTemplates.js';
 import type { UtterancePlan } from '../types.js';
 
 function createMockAudioParam(initial = 0) {
@@ -231,5 +235,52 @@ describe('Audio core modules', () => {
     const rms = Math.sqrt(sumSq / pcm.length);
     expect(maxAbs).toBeLessThanOrEqual(1.0);
     expect(rms).toBeGreaterThan(0.02);
+  });
+
+  it('synthesizes stable, bounded, audible PCM across all 4 new paradigms (A/B/C/D)', () => {
+    const plan: UtterancePlan = {
+      text: 'はしのはし',
+      normalizedText: 'はしのはし',
+      accentPhrases: [],
+      phonemes: [
+        { symbol: 'h', durationMs: 65, startTimeMs: 0, endTimeMs: 65, voiced: false, f0Start: 200, f0End: 200, phraseIndex: 0, moraIndex: 0 },
+        { symbol: 'a', durationMs: 115, startTimeMs: 65, endTimeMs: 180, voiced: true, f0Start: 200, f0End: 215, phraseIndex: 0, moraIndex: 0 },
+        { symbol: 'sh', durationMs: 80, startTimeMs: 180, endTimeMs: 260, voiced: false, f0Start: 235, f0End: 235, phraseIndex: 0, moraIndex: 1 },
+        { symbol: 'i', durationMs: 105, startTimeMs: 260, endTimeMs: 365, voiced: true, f0Start: 235, f0End: 220, phraseIndex: 0, moraIndex: 1 },
+        { symbol: 'n', durationMs: 62, startTimeMs: 365, endTimeMs: 427, voiced: true, f0Start: 195, f0End: 190, phraseIndex: 0, moraIndex: 2 },
+        { symbol: 'o', durationMs: 115, startTimeMs: 427, endTimeMs: 542, voiced: true, f0Start: 190, f0End: 180, phraseIndex: 0, moraIndex: 2 },
+        { symbol: 'k', durationMs: 70, startTimeMs: 542, endTimeMs: 612, voiced: false, f0Start: 190, f0End: 190, phraseIndex: 1, moraIndex: 0 },
+        { symbol: 'a', durationMs: 115, startTimeMs: 612, endTimeMs: 727, voiced: true, f0Start: 215, f0End: 190, phraseIndex: 1, moraIndex: 0 },
+      ],
+      f0Curve: [],
+      totalDurationMs: 727,
+      warnings: [],
+      isInterrogative: false,
+    };
+
+    const builders = [
+      buildParadigmAFrames,
+      buildParadigmBFrames,
+      buildParadigmCFrames,
+      buildParadigmDFrames,
+    ];
+
+    for (const build of builders) {
+      const frames = build(plan, DEFAULT_VOICE_PARAMS, DEFAULT_VOWEL_FORMANTS);
+      expect(frames.length).toBeGreaterThan(50);
+      const synth = new AllPoleSynth(44100);
+      const pcm = synth.renderFrames(frames, DEFAULT_VOICE_PARAMS);
+      expect(pcm.length).toBeGreaterThan(20000);
+      let maxAbs = 0;
+      let sumSq = 0;
+      for (let i = 0; i < pcm.length; i++) {
+        expect(Number.isFinite(pcm[i])).toBe(true);
+        const a = Math.abs(pcm[i]);
+        if (a > maxAbs) maxAbs = a;
+        sumSq += pcm[i] * pcm[i];
+      }
+      expect(maxAbs).toBeLessThanOrEqual(1.0);
+      expect(Math.sqrt(sumSq / pcm.length)).toBeGreaterThan(0.03);
+    }
   });
 });

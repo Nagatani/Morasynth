@@ -44,6 +44,16 @@ import {
   scheduleArticulatoryUtterance,
 } from './audio/articulatoryWorklet.js';
 import {
+  AllPoleSynth,
+  buildParadigmAFrames,
+  ContinuousAllPoleVoice,
+  scheduleAllPoleFrames,
+  type AllPoleFrame,
+} from './audio/allPoleEngine.js';
+import { buildParadigmBFrames } from './audio/landmarkPlanner.js';
+import { buildParadigmCFrames } from './audio/ddspController.js';
+import { buildParadigmDFrames } from './audio/cvTemplates.js';
+import {
   encodeAudioBufferToWavBlob,
   encodeAudioBufferToWavBuffer,
   encodePcmToWav,
@@ -64,6 +74,11 @@ export {
   VOWEL_TRACT_PROFILES,
   KellyLochbaumSynth,
   buildArticulatorySegments,
+  AllPoleSynth,
+  buildParadigmAFrames,
+  buildParadigmBFrames,
+  buildParadigmCFrames,
+  buildParadigmDFrames,
   clampVoiceParams,
   buildPlanFromKana,
   encodeAudioBufferToWavBlob,
@@ -106,7 +121,11 @@ export class MorasynthSynth {
   private activePlayback: ScheduledPlayback | null = null;
   private activeTimers: ReturnType<typeof setTimeout>[] = [];
   private activeResolve: (() => void) | null = null;
-  private continuousVoice: ContinuousVowelVoice | ContinuousArticulatoryVoice | null = null;
+  private continuousVoice:
+    | ContinuousVowelVoice
+    | ContinuousArticulatoryVoice
+    | ContinuousAllPoleVoice
+    | null = null;
   private activeContinuousVowel: Vowel | null = null;
   private disposed = false;
 
@@ -274,7 +293,10 @@ export class MorasynthSynth {
   public setVoiceParams(params: Partial<VoiceParams> | VoicePreset): void {
     this.voiceParams = clampVoiceParams(this.voiceParams, unwrapVoiceParams(params));
     if (this.continuousVoice) {
-      if (this.continuousVoice instanceof ContinuousVowelVoice) {
+      if (
+        this.continuousVoice instanceof ContinuousVowelVoice ||
+        this.continuousVoice instanceof ContinuousAllPoleVoice
+      ) {
         this.continuousVoice.updateParams(this.voiceParams, this.vowelFormants);
       } else {
         this.continuousVoice.updateParams(this.voiceParams);
@@ -338,7 +360,10 @@ export class MorasynthSynth {
         }
       }
     }
-    if (this.continuousVoice instanceof ContinuousVowelVoice) {
+    if (
+      this.continuousVoice instanceof ContinuousVowelVoice ||
+      this.continuousVoice instanceof ContinuousAllPoleVoice
+    ) {
       this.continuousVoice.updateParams(this.voiceParams, this.vowelFormants);
     }
   }
@@ -349,7 +374,10 @@ export class MorasynthSynth {
 
   public resetVowelFormants(): void {
     this.vowelFormants = cloneVowelFormants(DEFAULT_VOWEL_FORMANTS);
-    if (this.continuousVoice instanceof ContinuousVowelVoice) {
+    if (
+      this.continuousVoice instanceof ContinuousVowelVoice ||
+      this.continuousVoice instanceof ContinuousAllPoleVoice
+    ) {
       this.continuousVoice.updateParams(this.voiceParams, this.vowelFormants);
     }
   }
@@ -391,6 +419,29 @@ export class MorasynthSynth {
     return this.speakPlan(plan, overrides);
   }
 
+  private buildAllPoleModeFrames(plan: UtterancePlan, params: VoiceParams): AllPoleFrame[] {
+    switch (this.synthesisMode) {
+      case 'landmark':
+        return buildParadigmBFrames(plan, params, this.vowelFormants);
+      case 'ddsp':
+        return buildParadigmCFrames(plan, params, this.vowelFormants);
+      case 'template':
+        return buildParadigmDFrames(plan, params, this.vowelFormants);
+      case 'allpole':
+      default:
+        return buildParadigmAFrames(plan, params, this.vowelFormants);
+    }
+  }
+
+  private isAllPoleMode(): boolean {
+    return (
+      this.synthesisMode === 'allpole' ||
+      this.synthesisMode === 'landmark' ||
+      this.synthesisMode === 'ddsp' ||
+      this.synthesisMode === 'template'
+    );
+  }
+
   public speakPlan(
     inputPlan: UtterancePlan,
     overrides?: Partial<VoiceParams>
@@ -426,6 +477,19 @@ export class MorasynthSynth {
             ctx,
             this.masterGain!,
             plan,
+            params
+          );
+          if (this.activeResolve !== resolveFinished) {
+            scheduled.stop();
+            return;
+          }
+          startTime = scheduled.startTime;
+        } else if (this.isAllPoleMode() && isAudioWorkletSupported(ctx)) {
+          const frames = this.buildAllPoleModeFrames(plan, params);
+          scheduled = await scheduleAllPoleFrames(
+            ctx,
+            this.masterGain!,
+            frames,
             params
           );
           if (this.activeResolve !== resolveFinished) {
@@ -557,7 +621,10 @@ export class MorasynthSynth {
     this.activeContinuousVowel = vowel;
 
     if (this.continuousVoice) {
-      if (this.continuousVoice instanceof ContinuousVowelVoice) {
+      if (
+        this.continuousVoice instanceof ContinuousVowelVoice ||
+        this.continuousVoice instanceof ContinuousAllPoleVoice
+      ) {
         this.continuousVoice.updateParams(params, this.vowelFormants);
       } else {
         this.continuousVoice.updateParams(params);
@@ -572,6 +639,14 @@ export class MorasynthSynth {
         this.masterGain!,
         vowel,
         params
+      );
+    } else if (this.isAllPoleMode() && isAudioWorkletSupported(ctx)) {
+      this.continuousVoice = new ContinuousAllPoleVoice(
+        ctx,
+        this.masterGain!,
+        vowel,
+        params,
+        this.vowelFormants
       );
     } else {
       this.continuousVoice = new ContinuousVowelVoice(
@@ -614,6 +689,16 @@ export class MorasynthSynth {
       const offlineCtx = new OfflineAudioContext(1, Math.max(1, pcm.length), sampleRate);
       const buffer = offlineCtx.createBuffer(1, pcm.length, sampleRate);
       buffer.getChannelData(0).set(pcm);
+      return buffer;
+    }
+
+    if (this.isAllPoleMode()) {
+      const frames = this.buildAllPoleModeFrames(plan, params);
+      const synth = new AllPoleSynth(sampleRate);
+      const pcm = synth.renderFrames(frames, params);
+      const offlineCtx = new OfflineAudioContext(1, Math.max(1, pcm.length), sampleRate);
+      const buffer = offlineCtx.createBuffer(1, Math.max(1, pcm.length), sampleRate);
+      if (pcm.length > 0) buffer.getChannelData(0).set(pcm);
       return buffer;
     }
 
