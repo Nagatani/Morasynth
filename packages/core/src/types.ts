@@ -1,5 +1,7 @@
 export type Vowel = 'a' | 'i' | 'u' | 'e' | 'o';
 
+export type SynthesisMode = 'formant' | 'articulatory';
+
 export type ConsonantSymbol =
   | 'k'
   | 'g'
@@ -209,6 +211,8 @@ export interface MorasynthSynthOptions {
   voice?: Partial<VoiceParams> | VoicePreset;
   audioContext?: AudioContext;
   vowelFormants?: Partial<VowelFormantMap>;
+  /** Synthesis engine mode: 'formant' (default parallel Biquad) or 'articulatory' (AudioWorklet Kelly-Lochbaum vocal tract) */
+  synthesisMode?: SynthesisMode;
 }
 
 export interface MorasynthOptions extends MorasynthSynthOptions {

@@ -112,7 +112,8 @@ const wavBlob = await synth.synthesizeToWav('こんにちは');
 - `getAnalyserNode(): AnalyserNode`
 - `connect(destination: AudioNode): void`
 
-### 声質・フォルマント設定
+### 声質・フォルマント・合成モード設定
 - `VOICE_PRESETS`（`male`, `female`, `child`, `whisper`, `robot`, `deep`, `announcer`）
 - `DEFAULT_PHONEME_TABLE`, `DEFAULT_VOWEL_FORMANTS`
 - `setVoiceParams()`, `getVoiceParams()`, `setVowelFormants()`, `getVowelFormants()`, `resetVowelFormants()`
+- `setSynthesisMode('formant' | 'articulatory')`, `getSynthesisMode()` — 標準の並列フォルマント合成と、`AudioWorklet` による Kelly-Lochbaum 声道物理モデル調音合成を動的に切り替え可能

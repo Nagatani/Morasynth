@@ -8,6 +8,7 @@ import type {
   MorasynthSynthOptions,
   PlaybackHandle,
   PlaybackState,
+  SynthesisMode,
   UtterancePlan,
   VoiceParams,
   VoicePreset,
@@ -30,6 +31,16 @@ import {
   type ScheduledPlayback,
 } from './audio/formantEngine.js';
 import {
+  buildArticulatorySegments,
+  KellyLochbaumSynth,
+  VOWEL_TRACT_PROFILES,
+} from './audio/articulatoryTract.js';
+import {
+  ContinuousArticulatoryVoice,
+  isAudioWorkletSupported,
+  scheduleArticulatoryUtterance,
+} from './audio/articulatoryWorklet.js';
+import {
   encodeAudioBufferToWavBlob,
   encodeAudioBufferToWavBuffer,
   encodePcmToWav,
@@ -45,6 +56,9 @@ export {
   DEFAULT_VOICE_PARAMS,
   DEFAULT_PHONEME_TABLE,
   DEFAULT_VOWEL_FORMANTS,
+  VOWEL_TRACT_PROFILES,
+  KellyLochbaumSynth,
+  buildArticulatorySegments,
   clampVoiceParams,
   buildPlanFromKana,
   encodeAudioBufferToWavBlob,
@@ -79,13 +93,15 @@ export class MorasynthSynth {
 
   protected voiceParams: VoiceParams;
   protected vowelFormants: VowelFormantMap;
+  protected synthesisMode: SynthesisMode = 'formant';
   protected dictState: DictState = 'idle';
   protected playbackState: PlaybackState = 'idle';
 
   private activePlayback: ScheduledPlayback | null = null;
   private activeTimers: ReturnType<typeof setTimeout>[] = [];
   private activeResolve: (() => void) | null = null;
-  private continuousVoice: ContinuousVowelVoice | null = null;
+  private continuousVoice: ContinuousVowelVoice | ContinuousArticulatoryVoice | null = null;
+  private activeContinuousVowel: Vowel | null = null;
   private disposed = false;
 
   private readonly listeners: {
@@ -100,6 +116,7 @@ export class MorasynthSynth {
 
   constructor(options: MorasynthSynthOptions = {}) {
     this.voiceParams = clampVoiceParams(DEFAULT_VOICE_PARAMS, unwrapVoiceParams(options.voice));
+    this.synthesisMode = options.synthesisMode ?? 'formant';
     this.vowelFormants = cloneVowelFormants(DEFAULT_VOWEL_FORMANTS);
     if (options.vowelFormants) {
       for (const [k, v] of Object.entries(options.vowelFormants)) {
@@ -250,7 +267,11 @@ export class MorasynthSynth {
   public setVoiceParams(params: Partial<VoiceParams> | VoicePreset): void {
     this.voiceParams = clampVoiceParams(this.voiceParams, unwrapVoiceParams(params));
     if (this.continuousVoice) {
-      this.continuousVoice.updateParams(this.voiceParams, this.vowelFormants);
+      if (this.continuousVoice instanceof ContinuousVowelVoice) {
+        this.continuousVoice.updateParams(this.voiceParams, this.vowelFormants);
+      } else {
+        this.continuousVoice.updateParams(this.voiceParams);
+      }
     }
   }
 
@@ -260,6 +281,20 @@ export class MorasynthSynth {
 
   public getVoiceParams(): VoiceParams {
     return { ...this.voiceParams };
+  }
+
+  public setSynthesisMode(mode: SynthesisMode): void {
+    if (this.synthesisMode === mode) return;
+    this.synthesisMode = mode;
+    if (this.continuousVoice && this.activeContinuousVowel) {
+      const vowel = this.activeContinuousVowel;
+      this.stopContinuousVowel();
+      this.startContinuousVowel(vowel);
+    }
+  }
+
+  public getSynthesisMode(): SynthesisMode {
+    return this.synthesisMode;
   }
 
   public setVowelFormants(
@@ -283,7 +318,7 @@ export class MorasynthSynth {
         }
       }
     }
-    if (this.continuousVoice) {
+    if (this.continuousVoice instanceof ContinuousVowelVoice) {
       this.continuousVoice.updateParams(this.voiceParams, this.vowelFormants);
     }
   }
@@ -294,7 +329,7 @@ export class MorasynthSynth {
 
   public resetVowelFormants(): void {
     this.vowelFormants = cloneVowelFormants(DEFAULT_VOWEL_FORMANTS);
-    if (this.continuousVoice) {
+    if (this.continuousVoice instanceof ContinuousVowelVoice) {
       this.continuousVoice.updateParams(this.voiceParams, this.vowelFormants);
     }
   }
@@ -363,15 +398,31 @@ export class MorasynthSynth {
           return;
         }
 
-        const startTime = ctx.currentTime + 0.02;
-        const scheduled = scheduleUtterance(
-          ctx,
-          this.masterGain!,
-          plan,
-          params,
-          this.vowelFormants,
-          startTime
-        );
+        let scheduled: ScheduledPlayback;
+        let startTime = ctx.currentTime + 0.02;
+
+        if (this.synthesisMode === 'articulatory' && isAudioWorkletSupported(ctx)) {
+          scheduled = await scheduleArticulatoryUtterance(
+            ctx,
+            this.masterGain!,
+            plan,
+            params
+          );
+          if (this.activeResolve !== resolveFinished) {
+            scheduled.stop();
+            return;
+          }
+          startTime = scheduled.startTime;
+        } else {
+          scheduled = scheduleUtterance(
+            ctx,
+            this.masterGain!,
+            plan,
+            params,
+            this.vowelFormants,
+            startTime
+          );
+        }
         this.activePlayback = scheduled;
         this.setPlaybackState('playing');
 
@@ -482,23 +533,38 @@ export class MorasynthSynth {
       void ctx.resume();
     }
     const params = clampVoiceParams(this.voiceParams, overrides);
+    this.activeContinuousVowel = vowel;
 
     if (this.continuousVoice) {
-      this.continuousVoice.updateParams(params, this.vowelFormants);
+      if (this.continuousVoice instanceof ContinuousVowelVoice) {
+        this.continuousVoice.updateParams(params, this.vowelFormants);
+      } else {
+        this.continuousVoice.updateParams(params);
+      }
       this.continuousVoice.setVowel(vowel);
       return;
     }
 
-    this.continuousVoice = new ContinuousVowelVoice(
-      ctx,
-      this.masterGain!,
-      vowel,
-      params,
-      this.vowelFormants
-    );
+    if (this.synthesisMode === 'articulatory' && isAudioWorkletSupported(ctx)) {
+      this.continuousVoice = new ContinuousArticulatoryVoice(
+        ctx,
+        this.masterGain!,
+        vowel,
+        params
+      );
+    } else {
+      this.continuousVoice = new ContinuousVowelVoice(
+        ctx,
+        this.masterGain!,
+        vowel,
+        params,
+        this.vowelFormants
+      );
+    }
   }
 
   public stopContinuousVowel(): void {
+    this.activeContinuousVowel = null;
     if (this.continuousVoice) {
       this.continuousVoice.stop();
       this.continuousVoice = null;
@@ -518,6 +584,17 @@ export class MorasynthSynth {
     const plan = this.resolveInputToPlan(input, params);
     const speed = Math.max(0.5, Math.min(2.0, params.speed));
     const sampleRate = this.audioCtx?.sampleRate ?? 44100;
+
+    if (this.synthesisMode === 'articulatory') {
+      const { segments, totalDurationSec } = buildArticulatorySegments(plan, speed);
+      const synth = new KellyLochbaumSynth(sampleRate);
+      const pcm = synth.renderSegments(segments, totalDurationSec, params);
+      const offlineCtx = new OfflineAudioContext(1, Math.max(1, pcm.length), sampleRate);
+      const buffer = offlineCtx.createBuffer(1, pcm.length, sampleRate);
+      buffer.getChannelData(0).set(pcm);
+      return buffer;
+    }
+
     const totalSec = Math.max(0.1, plan.totalDurationMs / 1000 / speed + 0.08);
     const frameCount = Math.ceil(totalSec * sampleRate);
 

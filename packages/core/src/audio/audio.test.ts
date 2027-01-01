@@ -8,6 +8,7 @@ import {
 import { VOICE_PRESETS, DEFAULT_VOICE_PARAMS, clampVoiceParams } from './presets.js';
 import { encodePcmToWav } from './wavEncoder.js';
 import { scheduleUtterance, ContinuousVowelVoice } from './formantEngine.js';
+import { buildArticulatorySegments, KellyLochbaumSynth } from './articulatoryTract.js';
 import type { UtterancePlan } from '../types.js';
 
 function createMockAudioParam(initial = 0) {
@@ -187,5 +188,42 @@ describe('Audio core modules', () => {
     // Second stop is a safe no-op
     voice.stop();
     expect(ctx.createPeriodicWave).toHaveBeenCalledTimes(2);
+  });
+
+  it('synthesizes stable, bounded, audible PCM with Kelly-Lochbaum articulatory model', () => {
+    const plan: UtterancePlan = {
+      text: 'はしの',
+      normalizedText: 'はしの',
+      accentPhrases: [],
+      phonemes: [
+        { symbol: 'h', durationMs: 65, startTimeMs: 0, endTimeMs: 65, voiced: false, f0Start: 200, f0End: 200, phraseIndex: 0, moraIndex: 0 },
+        { symbol: 'a', durationMs: 115, startTimeMs: 65, endTimeMs: 180, voiced: true, f0Start: 200, f0End: 210, phraseIndex: 0, moraIndex: 0 },
+        { symbol: 'sh', durationMs: 80, startTimeMs: 180, endTimeMs: 260, voiced: false, f0Start: 230, f0End: 230, phraseIndex: 0, moraIndex: 1 },
+        { symbol: 'i', durationMs: 105, startTimeMs: 260, endTimeMs: 365, voiced: true, f0Start: 235, f0End: 220, phraseIndex: 0, moraIndex: 1 },
+        { symbol: 'n', durationMs: 62, startTimeMs: 365, endTimeMs: 427, voiced: true, f0Start: 195, f0End: 190, phraseIndex: 0, moraIndex: 2 },
+        { symbol: 'o', durationMs: 115, startTimeMs: 427, endTimeMs: 542, voiced: true, f0Start: 190, f0End: 175, phraseIndex: 0, moraIndex: 2 },
+      ],
+      f0Curve: [],
+      totalDurationMs: 542,
+      warnings: [],
+      isInterrogative: false,
+    };
+
+    const { segments, totalDurationSec } = buildArticulatorySegments(plan, 1.0);
+    const synth = new KellyLochbaumSynth(44100);
+    const pcm = synth.renderSegments(segments, totalDurationSec, DEFAULT_VOICE_PARAMS);
+
+    expect(pcm.length).toBeGreaterThan(20000);
+    let maxAbs = 0;
+    let sumSq = 0;
+    for (let i = 0; i < pcm.length; i++) {
+      expect(Number.isFinite(pcm[i])).toBe(true);
+      const a = Math.abs(pcm[i]);
+      if (a > maxAbs) maxAbs = a;
+      sumSq += pcm[i] * pcm[i];
+    }
+    const rms = Math.sqrt(sumSq / pcm.length);
+    expect(maxAbs).toBeLessThanOrEqual(1.0);
+    expect(rms).toBeGreaterThan(0.02);
   });
 });
