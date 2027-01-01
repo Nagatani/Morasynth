@@ -6,7 +6,8 @@
 ## オンラインデモ（GitHub Pages）
 
 - **Morasynth Studio:** https://nagatani.github.io/Morasynth/
-  （`main` ブランチへの push 時に `.github/workflows/deploy-pages.yml` で IPADIC 辞書込みで自動ビルド・デプロイされます）
+  （`main` ブランチへの push 時に `.github/workflows/deploy-pages.yml` で IPADIC 辞書・UMD ライブラリ込みで自動ビルド・デプロイされます）
+- **ライブラリ導入ガイド ＆ 単体動作サンプル:** https://nagatani.github.io/Morasynth/guide/
 - **技術解説・DSP理論ドキュメント:** [docs/ARCHITECTURE_AND_DSP.md](docs/ARCHITECTURE_AND_DSP.md)
 - **フォルマント合成 6項目アブレーション検証レポート:** [docs/FORMANT_ABLATION_STUDY.md](docs/FORMANT_ABLATION_STUDY.md)
 - **フォルマント合成の根本問題と新パラダイム分析:** [docs/FORMANT_LIMITATIONS_AND_NEW_PARADIGMS.md](docs/FORMANT_LIMITATIONS_AND_NEW_PARADIGMS.md)

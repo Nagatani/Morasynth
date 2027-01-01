@@ -473,6 +473,10 @@ export function App() {
             )}
             {dictState === 'idle' && <Badge variant="neutral">かなモード</Badge>}
 
+            <Link href={`${import.meta.env.BASE_URL}guide/`} variant="quiet">
+              ライブラリ導入ガイド
+            </Link>
+
             <Switch
               size="sm"
               label="ダーク"
@@ -655,6 +659,12 @@ export function App() {
             Morasynth Studio — Pure Web Audio API Japanese TTS
           </Text>
           <nav className="studio-footer-links" aria-label="関連リポジトリ">
+            <Link href={`${import.meta.env.BASE_URL}guide/`} variant="quiet">
+              ライブラリ導入ガイド・単体サンプル
+            </Link>
+            <Text as="span" size="xs" tone="muted" aria-hidden="true">
+              /
+            </Text>
             <Link
               href="https://github.com/Nagatani/Morasynth"
               variant="quiet"

@@ -3,3 +3,4 @@ dist/
 *.tsbuildinfo
 .DS_Store
 apps/studio/public/dict/*.dat.gz
+apps/studio/public/lib/

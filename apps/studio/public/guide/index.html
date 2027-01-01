@@ -1,0 +1,644 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Morasynth — ライブラリ導入ガイド ＆ 単体サンプル</title>
+    <meta
+      name="description"
+      content="Web Audio API フォルマント合成 日本語TTSライブラリ「morasynth」の導入手順・IPADIC辞書配置ガイド・素のHTML/JS単体動作サンプル。"
+    />
+    <link rel="icon" href="../favicon.ico" sizes="32x32" />
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Morasynth — ライブラリ導入ガイド ＆ 単体サンプル" />
+    <meta property="og:description" content="React/DOM非依存の日本語TTSライブラリ morasynth の導入方法・辞書配置ガイド・ブラウザ単体UMDライブデモ。" />
+    <meta property="og:url" content="https://nagatani.github.io/Morasynth/guide/" />
+    <meta property="og:image" content="https://nagatani.github.io/Morasynth/ogp.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #fafafa;
+        --surface: #ffffff;
+        --surface-sunken: #f2f2f3;
+        --text: #17171a;
+        --muted: #5c5c66;
+        --border: #e4e4e7;
+        --border-strong: #85858f;
+        --accent: #17171a;
+        --on-accent: #ffffff;
+        --info: #0b63d6;
+        --success: #1a7f45;
+        --warning: #9a6200;
+        --mono: ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, Consolas, monospace;
+        --sans: system-ui, -apple-system, 'Segoe UI', 'Hiragino Sans', 'Noto Sans JP', sans-serif;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0b0b0d;
+          --surface: #121215;
+          --surface-sunken: #1e1e23;
+          --text: #ededf0;
+          --muted: #a1a1ac;
+          --border: #2a2a30;
+          --border-strong: #74747f;
+          --accent: #ededf0;
+          --on-accent: #121215;
+          --info: #6aa9ff;
+          --success: #4cc27c;
+          --warning: #e0a53a;
+        }
+      }
+
+      *, *::before, *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--sans);
+        line-height: 1.7;
+        overflow-x: clip;
+      }
+
+      header {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        background: var(--surface);
+        border-bottom: 1px solid var(--border);
+      }
+
+      .header-inner,
+      main,
+      footer .footer-inner {
+        max-width: 960px;
+        width: 100%;
+        margin-inline: auto;
+        padding-inline: 1rem;
+      }
+
+      .header-inner {
+        padding-block: 0.75rem;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+      }
+
+      .brand h1 {
+        margin: 0;
+        font-size: 1.15rem;
+        letter-spacing: -0.01em;
+      }
+
+      .brand p {
+        margin: 0;
+        font-size: 0.78rem;
+        color: var(--muted);
+      }
+
+      .nav-links {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+      }
+
+      a.btn-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        padding: 0.4rem 0.75rem;
+        border-radius: 6px;
+        border: 1px solid var(--border-strong);
+        background: var(--surface);
+        color: var(--text);
+        text-decoration: none;
+        font-size: 0.85rem;
+        font-weight: 500;
+      }
+
+      a.btn-link.primary {
+        background: var(--accent);
+        color: var(--on-accent);
+        border-color: var(--accent);
+      }
+
+      main {
+        padding-block: 1.5rem 3rem;
+        display: flex;
+        flex-direction: column;
+        gap: 1.5rem;
+      }
+
+      section.card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 1.25rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.9rem;
+      }
+
+      section.card h2 {
+        margin: 0;
+        font-size: 1.1rem;
+        letter-spacing: -0.01em;
+      }
+
+      section.card h3 {
+        margin: 0.4rem 0 0;
+        font-size: 0.95rem;
+      }
+
+      p.desc {
+        margin: 0;
+        font-size: 0.88rem;
+        color: var(--muted);
+      }
+
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        padding: 0.2rem 0.65rem;
+        border-radius: 999px;
+        font-size: 0.78rem;
+        font-weight: 500;
+        border: 1px solid var(--border);
+        background: var(--surface-sunken);
+      }
+
+      .badge.ready {
+        border-color: var(--success);
+        color: var(--success);
+      }
+
+      .badge.warn {
+        border-color: var(--warning);
+        color: var(--warning);
+      }
+
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+      }
+
+      .row-between {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+      }
+
+      textarea,
+      select,
+      button {
+        font-family: inherit;
+        font-size: 0.9rem;
+        border-radius: 6px;
+        border: 1px solid var(--border-strong);
+        background: var(--surface);
+        color: var(--text);
+      }
+
+      textarea {
+        width: 100%;
+        min-height: 82px;
+        padding: 0.65rem 0.75rem;
+        resize: vertical;
+        line-height: 1.6;
+      }
+
+      select,
+      button {
+        padding: 0.45rem 0.8rem;
+        cursor: pointer;
+      }
+
+      button.primary {
+        background: var(--accent);
+        color: var(--on-accent);
+        border-color: var(--accent);
+        font-weight: 600;
+      }
+
+      button:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+
+      .code-wrap {
+        position: relative;
+      }
+
+      pre {
+        margin: 0;
+        padding: 0.9rem 1rem;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: var(--surface-sunken);
+        font-family: var(--mono);
+        font-size: 0.8rem;
+        line-height: 1.55;
+        overflow-x: auto;
+      }
+
+      code {
+        font-family: var(--mono);
+        font-size: 0.85em;
+      }
+
+      .copy-btn {
+        position: absolute;
+        top: 0.5rem;
+        right: 0.5rem;
+        padding: 0.2rem 0.55rem;
+        font-size: 0.74rem;
+        background: var(--surface);
+      }
+
+      .table-wrap {
+        width: 100%;
+        overflow-x: auto;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.84rem;
+      }
+
+      th,
+      td {
+        padding: 0.5rem 0.65rem;
+        border-bottom: 1px solid var(--border);
+        text-align: left;
+        vertical-align: top;
+      }
+
+      th {
+        color: var(--muted);
+        font-weight: 600;
+        white-space: nowrap;
+      }
+
+      footer {
+        border-top: 1px solid var(--border);
+        background: var(--surface);
+      }
+
+      .footer-inner {
+        padding-block: 0.9rem;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        font-size: 0.8rem;
+        color: var(--muted);
+      }
+
+      .footer-inner a {
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="header-inner">
+        <div class="brand">
+          <h1>Morasynth ライブラリ導入ガイド ＆ 単体サンプル</h1>
+          <p>React / DOM 非依存・Web Audio API 完結の日本語 TTS ライブラリ（<code>morasynth</code>）</p>
+        </div>
+        <nav class="nav-links" aria-label="ナビゲーション">
+          <a class="btn-link primary" href="../">← Morasynth Studio へ戻る</a>
+          <a class="btn-link" href="https://github.com/Nagatani/Morasynth" target="_blank" rel="noopener noreferrer">
+            GitHub
+          </a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <!-- 1. ライブ動作サンプル -->
+      <section class="card">
+        <div class="row-between">
+          <div>
+            <h2>1. ライブ動作サンプル（素の HTML ＋ UMD 単体読み込み）</h2>
+            <p class="desc">
+              このページ自体がビルドツール・React を使わず、<code>&lt;script src="../lib/morasynth.umd.js"&gt;</code> だけで動作しています。
+            </p>
+          </div>
+          <span id="status" class="badge">IPADIC 辞書ロード中: 0%</span>
+        </div>
+
+        <textarea id="input" aria-label="読み上げテキスト">本日は晴天なり。橋の端で箸を使う。</textarea>
+
+        <div class="row">
+          <label for="mode" style="font-size: 0.82rem; color: var(--muted);">合成エンジン:</label>
+          <select id="mode">
+            <option value="landmark" selected>B: 母音基底＋音響ランドマーク (AudioWorklet)</option>
+            <option value="allpole">A: 真の全極共振器＋ピッチ同期ノイズ</option>
+            <option value="ddsp">C: 軽量ニューラル軌道制御 (DDSP)</option>
+            <option value="template">D: 実測音声学 CV テンプレート</option>
+            <option value="articulatory">調音合成 (Kelly-Lochbaum 声道管)</option>
+            <option value="formant">標準フォルマント合成 (Biquad)</option>
+          </select>
+
+          <label for="preset" style="font-size: 0.82rem; color: var(--muted);">声質:</label>
+          <select id="preset"></select>
+        </div>
+
+        <div class="row">
+          <button id="speakBtn" class="primary" type="button">読み上げ</button>
+          <button id="stopBtn" type="button">停止</button>
+          <button id="wavBtn" type="button">WAVダウンロード</button>
+        </div>
+
+        <div>
+          <h3>解析結果（<code>tts.analyze(text)</code> の抜粋）</h3>
+          <pre id="log">「読み上げ」を押すとアクセント句・モーラ・無声化・F0解析結果を表示します。</pre>
+        </div>
+      </section>
+
+      <!-- 2. 導入手順 -->
+      <section class="card">
+        <h2>2. ライブラリ導入手順</h2>
+
+        <h3>A. ESM（npm / Vite / React / TypeScript — フル版）</h3>
+        <p class="desc">漢字・数字・英単語の正規化と IPADIC 形態素解析を含む標準エントリーポイントです。</p>
+        <div class="code-wrap">
+          <button class="copy-btn" type="button" data-copy="code-esm">コピー</button>
+          <pre id="code-esm"><code>import { Morasynth, VOICE_PRESETS } from 'morasynth';
+
+const tts = new Morasynth({
+  dictPath: '/dict/',             // IPADIC 辞書の配置URL（省略時はかなフォールバック）
+  voice: VOICE_PRESETS.female,    // 初期声質（7種プリセットまたは Partial&lt;VoiceParams&gt;）
+  synthesisMode: 'landmark',      // 'landmark' | 'allpole' | 'ddsp' | 'template' | 'articulatory' | 'formant'
+});
+
+await tts.ready((progress) =&gt; console.log(`Loading dict: ${progress}%`));
+await tts.speak('本日は晴天なり。');
+
+// 解析結果（UtterancePlan）を編集してから再生・WAV書き出し
+const plan = tts.analyze('橋の端で箸を使う。');
+plan.accentPhrases[0].accent = 2; // アクセント核を変更
+const updated = tts.recomputeProsody(plan);
+await tts.speakPlan(updated);
+const wavBlob = await tts.synthesizeToWav(updated);</code></pre>
+        </div>
+
+        <h3>B. 軽量版（<code>morasynth/synth</code> — 形態素解析・辞書依存なし）</h3>
+        <p class="desc">ひらがな・カタカナ文字列や事前生成した <code>UtterancePlan</code> を直接合成する場合に最適です。</p>
+        <div class="code-wrap">
+          <button class="copy-btn" type="button" data-copy="code-synth">コピー</button>
+          <pre id="code-synth"><code>import { MorasynthSynth, VOICE_PRESETS } from 'morasynth/synth';
+
+const synth = new MorasynthSynth({
+  voice: VOICE_PRESETS.announcer,
+  synthesisMode: 'landmark',
+});
+
+await synth.speak('すもももももももものうち');
+const wavBlob = await synth.synthesizeToWav('こんにちは');</code></pre>
+        </div>
+
+        <h3>C. ブラウザ単体 <code>&lt;script&gt;</code> 読み込み（UMD バンドル）</h3>
+        <p class="desc">ビルドツールなしの素の HTML/JS から、グローバル変数 <code>window.Morasynth</code> で利用できます。</p>
+        <div class="code-wrap">
+          <button class="copy-btn" type="button" data-copy="code-umd">コピー</button>
+          <pre id="code-umd"><code>&lt;script src="./lib/morasynth.umd.js"&gt;&lt;/script&gt;
+&lt;script&gt;
+  const { Morasynth, VOICE_PRESETS } = window.Morasynth;
+  const tts = new Morasynth({
+    dictPath: './dict/',
+    voice: VOICE_PRESETS.female,
+    synthesisMode: 'landmark',
+  });
+  tts.ready().then(() =&gt; tts.speak('2027年1月1日、あけましておめでとうございます！'));
+&lt;/script&gt;</code></pre>
+        </div>
+      </section>
+
+      <!-- 3. 辞書配置・設定ガイド -->
+      <section class="card">
+        <h2>3. 形態素解析辞書（IPADIC）の配置と設定</h2>
+        <p class="desc">
+          漢字かな混じり文を解析するには、<code>kuromoji</code> 互換の IPADIC 辞書ファイル（12個の <code>.dat.gz</code>）を静的ファイルとして配信し、<code>dictPath</code> にそのディレクトリ URL を指定します。
+        </p>
+
+        <div class="code-wrap">
+          <button class="copy-btn" type="button" data-copy="code-dict">コピー</button>
+          <pre id="code-dict"><code># 1. kuromoji の辞書ファイルを public/dict/ にコピー（本リポジトリでは npm run copy:dict で自動化）
+# 必要な12ファイル:
+# base.dat.gz, check.dat.gz, tid.dat.gz, tid_pos.dat.gz, tid_map.dat.gz,
+# cc.dat.gz, unk.dat.gz, unk_pos.dat.gz, unk_map.dat.gz,
+# unk_char.dat.gz, unk_compat.dat.gz, unk_invoke.dat.gz
+
+# 2. Vite / GitHub Pages のようなサブパス配信では BASE_URL を使うと安全です
+const tts = new Morasynth({
+  dictPath: `${import.meta.env.BASE_URL}dict/`,
+});</code></pre>
+        </div>
+
+        <ul style="margin: 0; padding-left: 1.25rem; font-size: 0.88rem; color: var(--muted);">
+          <li>サーバーが <code>.dat.gz</code> をそのまま返しても、<code>Content-Encoding: gzip</code> で透過展開して返しても、ブラウザ標準の <code>DecompressionStream('gzip')</code> で自動判別します。</li>
+          <li><code>dictPath</code> を省略した場合や辞書ロード完了前でも、ひらがな・カタカナ入力はフォールバックパーサーでクラッシュせず発声できます。</li>
+          <li><strong>AudioWorklet について:</strong> <code>landmark</code> / <code>allpole</code> / <code>ddsp</code> / <code>template</code> / <code>articulatory</code> モードは内部で <code>Blob</code> URL から <code>AudioWorkletProcessor</code> を登録するため、追加のワーカーファイル配置は不要です（HTTPS または <code>localhost</code> で動作）。</li>
+        </ul>
+      </section>
+
+      <!-- 4. 主要 API 一覧 -->
+      <section class="card">
+        <h2>4. 主要 API リファレンス</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>メソッド / オプション</th>
+                <th>概要</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>ready(onProgress?)</code></td>
+                <td>IPADIC 辞書を非同期ロード（0–100% 進捗コールバック付き）。</td>
+              </tr>
+              <tr>
+                <td><code>analyze(text)</code> / <code>recomputeProsody(plan)</code></td>
+                <td>テキストを JSON シリアライズ可能な <code>UtterancePlan</code> へ解析・編集後の F0/音素再計算。</td>
+              </tr>
+              <tr>
+                <td><code>speak(text, overrides?)</code> / <code>speakPlan(plan)</code> / <code>stop()</code></td>
+                <td>リアルタイム読み上げと停止。<code>await</code> 可能な <code>PlaybackHandle</code> を返却。</td>
+              </tr>
+              <tr>
+                <td><code>setSynthesisMode(mode)</code> / <code>getSynthesisMode()</code></td>
+                <td><code>'landmark' | 'allpole' | 'ddsp' | 'template' | 'articulatory' | 'formant'</code> を動的切替。</td>
+              </tr>
+              <tr>
+                <td><code>setFormantEnhancements(partial)</code></td>
+                <td>標準フォルマント合成の 6 項目改良を個別 ON/OFF。</td>
+              </tr>
+              <tr>
+                <td><code>startContinuousVowel(v)</code> / <code>updateVoiceParams(p)</code> / <code>stopContinuousVowel()</code></td>
+                <td>母音 <code>'a' | 'i' | 'u' | 'e' | 'o'</code> を連続発声しながらスライダーで滑らかに調音。</td>
+              </tr>
+              <tr>
+                <td><code>synthesizeToBuffer(input)</code> / <code>synthesizeToWav(input)</code></td>
+                <td>オフラインレンダリングで <code>AudioBuffer</code> または 16-bit PCM WAV <code>Blob</code> を生成。</td>
+              </tr>
+              <tr>
+                <td><code>getAnalyserNode()</code> / <code>connect(dest)</code></td>
+                <td>外部 Canvas ビジュアライザー連携や Web Audio エフェクトチェーンへの接続。</td>
+              </tr>
+              <tr>
+                <td><code>on(event, fn)</code> / <code>off(event, fn)</code></td>
+                <td><code>'mora' | 'phoneme' | 'statechange' | 'end' | 'error'</code> イベント購読。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="footer-inner">
+        <span>Morasynth — Pure Web Audio API Japanese TTS Library</span>
+        <div class="row">
+          <a href="../">Morasynth Studio</a>
+          <span>/</span>
+          <a href="https://github.com/Nagatani/Morasynth" target="_blank" rel="noopener noreferrer">GitHub: Nagatani/Morasynth</a>
+          <span>/</span>
+          <a href="https://github.com/Nagatani/Letforge" target="_blank" rel="noopener noreferrer">UI: Nagatani/Letforge</a>
+        </div>
+      </div>
+    </footer>
+
+    <!-- ビルド済み UMD 単体バンドルを読み込み -->
+    <script src="../lib/morasynth.umd.js"></script>
+    <script>
+      const { Morasynth, VOICE_PRESETS } = window.Morasynth;
+
+      const statusEl = document.getElementById('status');
+      const inputEl = document.getElementById('input');
+      const modeEl = document.getElementById('mode');
+      const presetEl = document.getElementById('preset');
+      const logEl = document.getElementById('log');
+
+      for (const preset of Object.values(VOICE_PRESETS)) {
+        const opt = document.createElement('option');
+        opt.value = preset.id;
+        opt.textContent = `${preset.nameJa} (${preset.name})`;
+        if (preset.id === 'female') opt.selected = true;
+        presetEl.appendChild(opt);
+      }
+
+      const tts = new Morasynth({
+        dictPath: '../dict/',
+        voice: VOICE_PRESETS.female,
+        synthesisMode: modeEl.value,
+      });
+
+      tts
+        .ready((pct) => {
+          if (pct >= 100) {
+            statusEl.textContent = 'IPADIC 辞書ロード完了';
+            statusEl.className = 'badge ready';
+          } else {
+            statusEl.textContent = `IPADIC 辞書ロード中: ${pct}%`;
+          }
+        })
+        .catch(() => {
+          statusEl.textContent = '辞書未ロード（かなフォールバック動作可）';
+          statusEl.className = 'badge warn';
+        });
+
+      modeEl.addEventListener('change', () => {
+        tts.setSynthesisMode(modeEl.value);
+      });
+
+      presetEl.addEventListener('change', () => {
+        tts.setVoiceParams(VOICE_PRESETS[presetEl.value]);
+      });
+
+      tts.on('mora', ({ mora }) => {
+        statusEl.textContent = `発話中: ${mora.text} (${mora.f0Hz} Hz${mora.devoiced ? '・無声化' : ''})`;
+      });
+
+      tts.on('end', () => {
+        if (tts.getStatus().dictState === 'ready') {
+          statusEl.textContent = 'IPADIC 辞書ロード完了';
+          statusEl.className = 'badge ready';
+        }
+      });
+
+      document.getElementById('speakBtn').addEventListener('click', async () => {
+        const text = inputEl.value.trim();
+        if (!text) return;
+        const plan = tts.analyze(text);
+        logEl.textContent = JSON.stringify(
+          {
+            synthesisMode: tts.getSynthesisMode(),
+            normalizedText: plan.normalizedText,
+            phrases: plan.accentPhrases.map((p) => ({
+              surface: p.surface,
+              reading: p.reading,
+              accent: p.accent,
+              devoicedMoras: p.moras.filter((m) => m.devoiced).map((m) => m.text),
+            })),
+            warnings: plan.warnings,
+          },
+          null,
+          2
+        );
+        await tts.speakPlan(plan);
+      });
+
+      document.getElementById('stopBtn').addEventListener('click', () => {
+        tts.stop();
+      });
+
+      document.getElementById('wavBtn').addEventListener('click', async () => {
+        const text = inputEl.value.trim();
+        if (!text) return;
+        const blob = await tts.synthesizeToWav(text);
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'morasynth-sample.wav';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      });
+
+      // Copy buttons for code blocks
+      document.querySelectorAll('.copy-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const target = document.getElementById(btn.dataset.copy);
+          if (!target) return;
+          try {
+            await navigator.clipboard.writeText(target.textContent || '');
+            const prev = btn.textContent;
+            btn.textContent = 'コピー済み';
+            setTimeout(() => {
+              btn.textContent = prev;
+            }, 1400);
+          } catch {
+            // Clipboard unavailable
+          }
+        });
+      });
+    </script>
+  </body>
+</html>
