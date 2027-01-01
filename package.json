@@ -1,0 +1,17 @@
+{
+  "name": "morasynth-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build:core": "npm run build --workspace=morasynth",
+    "build:studio": "npm run build --workspace=@morasynth/studio",
+    "build": "npm run build:core && npm run build:studio",
+    "dev": "npm run dev --workspace=@morasynth/studio",
+    "test": "npm run test --workspace=morasynth",
+    "copy:dict": "node scripts/copy-dict.mjs"
+  }
+}
