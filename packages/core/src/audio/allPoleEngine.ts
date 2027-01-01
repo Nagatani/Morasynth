@@ -129,7 +129,6 @@ export function buildParadigmAFrames(
     }
   }
 
-  // Smooth coarticulation pass across adjacent frames (except silence/closure edges)
   const smoothCoeff = Math.max(0.12, 0.45 - params.coarticulation * 0.28);
   for (let i = 1; i < frames.length; i++) {
     const prev = frames[i - 1];
@@ -141,7 +140,6 @@ export function buildParadigmAFrames(
     curr.voicing = prev.voicing + 0.55 * (curr.voicing - prev.voicing);
   }
 
-  // 4-frame fade-out tail
   for (let t = 0; t < 4; t++) {
     const last = frames[frames.length - 1];
     const fade = (3 - t) / 4;
@@ -158,9 +156,80 @@ export function buildParadigmAFrames(
   return frames;
 }
 
+interface FilterTargets {
+  a1: Float64Array;
+  a2: Float64Array;
+  g: Float64Array;
+  nb1: number;
+  nb2: number;
+  ng: number;
+  nMix: number;
+  fb0: number;
+  fb2: number;
+  fa1: number;
+  fa2: number;
+  f0: number;
+  oq: number;
+  voicing: number;
+  aperiodicity: number;
+  aspiration: number;
+  fricGain: number;
+}
+
+function computeFilterTargets(frame: AllPoleFrame, sr: number): FilterTargets {
+  const a1 = new Float64Array(5);
+  const a2 = new Float64Array(5);
+  const g = new Float64Array(5);
+
+  for (let i = 0; i < 5; i++) {
+    const f = Math.max(50, Math.min(sr * 0.44, frame.f[i]));
+    const bw = Math.max(40, Math.min(600, frame.bw[i]));
+    const r = Math.exp((-Math.PI * bw) / sr);
+    const w = (2 * Math.PI * f) / sr;
+    a1[i] = -2 * r * Math.cos(w);
+    a2[i] = r * r;
+    g[i] = 1 + a1[i] + a2[i];
+  }
+
+  const nMix = Math.max(0, Math.min(1, frame.nasalZeroDepth));
+  const zHz = frame.nasalZeroHz > 100 ? frame.nasalZeroHz : 1150;
+  const rz = 0.78 + 0.14 * nMix;
+  const wz = (2 * Math.PI * Math.min(sr * 0.44, zHz)) / sr;
+  const nb1 = -2 * rz * Math.cos(wz);
+  const nb2 = rz * rz;
+  const dc = 1 + nb1 + nb2;
+  const ng = dc > 0.08 ? 1 / dc : 1;
+
+  const ff = Math.max(300, Math.min(sr * 0.44, frame.fricFreq));
+  const fq = Math.max(0.7, frame.fricQ);
+  const w0 = (2 * Math.PI * ff) / sr;
+  const alpha = Math.sin(w0) / (2 * fq);
+  const a0 = 1 + alpha;
+
+  return {
+    a1,
+    a2,
+    g,
+    nb1,
+    nb2,
+    ng,
+    nMix,
+    fb0: alpha / a0,
+    fb2: -alpha / a0,
+    fa1: (-2 * Math.cos(w0)) / a0,
+    fa2: (1 - alpha) / a0,
+    f0: Math.max(50, Math.min(580, frame.f0)),
+    oq: Math.max(0.32, Math.min(0.78, frame.openQuotient)),
+    voicing: frame.voicing,
+    aperiodicity: frame.aperiodicity,
+    aspiration: frame.aspiration,
+    fricGain: frame.fricGain,
+  };
+}
+
 /**
- * Pure-JS True 5-Stage All-Pole Cascade + Pitch-Synchronous Noise DSP synthesizer.
- * Used identically for offline WAV export and unit verification.
+ * Pure-JS True 5-Stage All-Pole Cascade + Pitch-Synchronous Noise DSP synthesizer
+ * with full per-sample coefficient & parameter interpolation (zero 5ms boundary clicks/pops).
  */
 export class AllPoleSynth {
   private readonly sr: number;
@@ -170,14 +239,13 @@ export class AllPoleSynth {
   private readonly y1 = new Float64Array(5);
   private readonly y2 = new Float64Array(5);
 
-  // Nasal zero FIR state
   private nx1 = 0;
   private nx2 = 0;
   private nb1 = 0;
   private nb2 = 0;
   private ng = 1;
+  private nMix = 0;
 
-  // Frication bandpass biquad state
   private fb0 = 0;
   private fb2 = 0;
   private fa1 = 0;
@@ -187,11 +255,19 @@ export class AllPoleSynth {
   private fy1 = 0;
   private fy2 = 0;
 
+  private curF0 = 200;
+  private curOq = 0.54;
+  private curVoicing = 0;
+  private curAperiodicity = 0.08;
+  private curAspiration = 0;
+  private curFricGain = 0;
+
   private phase = 0;
   private vibPhase = 0;
   private prevGlottal = 0;
   private prevRad = 0;
   private dcState = 0;
+  private lpOut = 0;
   private rng = 0x5f3759df;
   private cycleJitter = 1.0;
 
@@ -208,40 +284,26 @@ export class AllPoleSynth {
     return ((s >>> 0) / 0xffffffff) * 2 - 1;
   }
 
-  private updateFilters(frame: AllPoleFrame): void {
-    const sr = this.sr;
+  private snapToTarget(t: FilterTargets): void {
     for (let i = 0; i < 5; i++) {
-      const f = Math.max(50, Math.min(sr * 0.44, frame.f[i]));
-      const bw = Math.max(35, Math.min(600, frame.bw[i]));
-      const r = Math.exp((-Math.PI * bw) / sr);
-      const w = (2 * Math.PI * f) / sr;
-      this.a1[i] = -2 * r * Math.cos(w);
-      this.a2[i] = r * r;
-      this.g[i] = 1 + this.a1[i] + this.a2[i];
+      this.a1[i] = t.a1[i];
+      this.a2[i] = t.a2[i];
+      this.g[i] = t.g[i];
     }
-
-    if (frame.nasalZeroDepth > 0.01 && frame.nasalZeroHz > 100) {
-      const rz = 0.72 + 0.22 * frame.nasalZeroDepth;
-      const wz = (2 * Math.PI * Math.min(sr * 0.44, frame.nasalZeroHz)) / sr;
-      this.nb1 = -2 * rz * Math.cos(wz);
-      this.nb2 = rz * rz;
-      const dc = 1 + this.nb1 + this.nb2;
-      this.ng = dc > 0.05 ? 1 / dc : 1;
-    } else {
-      this.nb1 = 0;
-      this.nb2 = 0;
-      this.ng = 1;
-    }
-
-    const ff = Math.max(300, Math.min(sr * 0.44, frame.fricFreq));
-    const fq = Math.max(0.7, frame.fricQ);
-    const w0 = (2 * Math.PI * ff) / sr;
-    const alpha = Math.sin(w0) / (2 * fq);
-    const a0 = 1 + alpha;
-    this.fb0 = alpha / a0;
-    this.fb2 = -alpha / a0;
-    this.fa1 = (-2 * Math.cos(w0)) / a0;
-    this.fa2 = (1 - alpha) / a0;
+    this.nb1 = t.nb1;
+    this.nb2 = t.nb2;
+    this.ng = t.ng;
+    this.nMix = t.nMix;
+    this.fb0 = t.fb0;
+    this.fb2 = t.fb2;
+    this.fa1 = t.fa1;
+    this.fa2 = t.fa2;
+    this.curF0 = t.f0;
+    this.curOq = t.oq;
+    this.curVoicing = t.voicing;
+    this.curAperiodicity = t.aperiodicity;
+    this.curAspiration = t.aspiration;
+    this.curFricGain = t.fricGain;
   }
 
   public renderFrames(frames: AllPoleFrame[], params: VoiceParams): Float32Array {
@@ -252,27 +314,74 @@ export class AllPoleSynth {
     const vol = params.volume * 0.92;
     const vibRate = params.vibratoRate;
     const vibDepth = params.vibratoDepth;
-    const jitAmount = 0.004 + params.jitter * 0.012;
+    const jitAmount = 0.003 + params.jitter * 0.010;
+    const onsetSamples = Math.max(1, Math.floor(this.sr * 0.012));
+
+    this.snapToTarget(computeFilterTargets(frames[0], this.sr));
+
+    const dA1 = new Float64Array(5);
+    const dA2 = new Float64Array(5);
+    const dG = new Float64Array(5);
 
     let writeIdx = 0;
     for (let fIdx = 0; fIdx < frames.length; fIdx++) {
-      const frame = frames[fIdx];
-      this.updateFilters(frame);
-      const oq = Math.max(0.32, Math.min(0.78, frame.openQuotient));
+      const nextFrame = frames[Math.min(frames.length - 1, fIdx + 1)];
+      const tgt = computeFilterTargets(nextFrame, this.sr);
+      const invSpf = 1 / samplesPerFrame;
+
+      for (let m = 0; m < 5; m++) {
+        dA1[m] = (tgt.a1[m] - this.a1[m]) * invSpf;
+        dA2[m] = (tgt.a2[m] - this.a2[m]) * invSpf;
+        dG[m] = (tgt.g[m] - this.g[m]) * invSpf;
+      }
+      const dNb1 = (tgt.nb1 - this.nb1) * invSpf;
+      const dNb2 = (tgt.nb2 - this.nb2) * invSpf;
+      const dNg = (tgt.ng - this.ng) * invSpf;
+      const dNMix = (tgt.nMix - this.nMix) * invSpf;
+      const dFb0 = (tgt.fb0 - this.fb0) * invSpf;
+      const dFb2 = (tgt.fb2 - this.fb2) * invSpf;
+      const dFa1 = (tgt.fa1 - this.fa1) * invSpf;
+      const dFa2 = (tgt.fa2 - this.fa2) * invSpf;
+      const dF0 = (tgt.f0 - this.curF0) * invSpf;
+      const dOq = (tgt.oq - this.curOq) * invSpf;
+      const dVoicing = (tgt.voicing - this.curVoicing) * invSpf;
+      const dAp = (tgt.aperiodicity - this.curAperiodicity) * invSpf;
+      const dAsp = (tgt.aspiration - this.curAspiration) * invSpf;
+      const dFric = (tgt.fricGain - this.curFricGain) * invSpf;
 
       for (let s = 0; s < samplesPerFrame && writeIdx < totalSamples; s++) {
+        // Per-sample smooth interpolation (eliminates all 5ms boundary pop clicks!)
+        for (let m = 0; m < 5; m++) {
+          this.a1[m] += dA1[m];
+          this.a2[m] += dA2[m];
+          this.g[m] += dG[m];
+        }
+        this.nb1 += dNb1;
+        this.nb2 += dNb2;
+        this.ng += dNg;
+        this.nMix += dNMix;
+        this.fb0 += dFb0;
+        this.fb2 += dFb2;
+        this.fa1 += dFa1;
+        this.fa2 += dFa2;
+        this.curF0 += dF0;
+        this.curOq += dOq;
+        this.curVoicing += dVoicing;
+        this.curAperiodicity += dAp;
+        this.curAspiration += dAsp;
+        this.curFricGain += dFric;
+
         this.vibPhase += (2 * Math.PI * vibRate) / this.sr;
-        const vib = Math.sin(this.vibPhase) * frame.f0 * 0.06 * vibDepth;
-        const f0 = Math.max(50, (frame.f0 + vib) * this.cycleJitter);
+        const vib = Math.sin(this.vibPhase) * this.curF0 * 0.06 * vibDepth;
+        const f0 = Math.max(50, (this.curF0 + vib) * this.cycleJitter);
 
         this.phase += f0 / this.sr;
         if (this.phase >= 1) {
           this.phase -= 1;
-          // True stochastic cycle-to-cycle period jitter (breaks robotic exact periodicity!)
           this.cycleJitter = 1 + this.nextNoise() * jitAmount;
         }
 
-        // LF-inspired glottal flow pulse + derivative
+        const oq = Math.max(0.32, Math.min(0.78, this.curOq));
         let glottal = 0;
         if (this.phase < oq) {
           const x = this.phase / oq;
@@ -282,12 +391,10 @@ export class AllPoleSynth {
         this.prevGlottal = glottal;
 
         const white = this.nextNoise();
-        // Pitch-Synchronous Glottal-Modulated Noise: turbulence pulses with glottal opening!
-        const psNoise = white * frame.aperiodicity * (0.15 + 0.85 * Math.max(0, glottal)) * 0.22;
-        const steadyAsp = white * frame.aspiration * 0.16;
+        const psNoise = white * this.curAperiodicity * (0.15 + 0.85 * Math.max(0, glottal)) * 0.22;
+        const steadyAsp = white * this.curAspiration * 0.16;
 
-        // Voiced excitation through 5-stage True All-Pole Cascade
-        let x = gDeriv * frame.voicing * 14.0 + psNoise * frame.voicing * 2.2 + steadyAsp * 2.0;
+        let x = gDeriv * this.curVoicing * 14.0 + psNoise * this.curVoicing * 2.2 + steadyAsp * 2.0;
         for (let m = 0; m < 5; m++) {
           const y = this.g[m] * x - this.a1[m] * this.y1[m] - this.a2[m] * this.y2[m];
           this.y2[m] = this.y1[m];
@@ -295,22 +402,15 @@ export class AllPoleSynth {
           x = this.y1[m];
         }
 
-        // Nasal anti-formant (FIR zero)
-        if (this.nb1 !== 0 || this.nb2 !== 0) {
-          const ny = (x + this.nb1 * this.nx1 + this.nb2 * this.nx2) * this.ng;
-          this.nx2 = this.nx1;
-          this.nx1 = x;
-          x = ny;
-        } else {
-          this.nx2 = this.nx1;
-          this.nx1 = x;
-        }
+        // Smooth crossfaded Nasal Anti-Formant (zero pop on nasal <-> oral transitions!)
+        const nasalFiltered = (x + this.nb1 * this.nx1 + this.nb2 * this.nx2) * this.ng;
+        this.nx2 = this.nx1;
+        this.nx1 = x;
+        x = x * (1 - this.nMix) + nasalFiltered * this.nMix;
 
-        // Lip radiation (+6 dB/oct)
         const rad = x - 0.82 * this.prevRad;
         this.prevRad = x;
 
-        // Parallel front-cavity frication bandpass
         const fy =
           this.fb0 * white +
           this.fb2 * this.fx2 -
@@ -320,13 +420,16 @@ export class AllPoleSynth {
         this.fx1 = white;
         this.fy2 = this.fy1;
         this.fy1 = fy;
-        const fric = fy * frame.fricGain * 0.65;
+        const fric = fy * this.curFricGain * 0.65;
 
         const mixed = rad * 1.15 + fric;
-        const dcBlocked = mixed - this.dcState;
+        // Gentle anti-click output smoothing (~9 kHz LPF) + DC blocker
+        this.lpOut += 0.68 * (mixed - this.lpOut);
+        const dcBlocked = this.lpOut - this.dcState;
         this.dcState += 0.004 * dcBlocked;
 
-        out[writeIdx++] = Math.tanh(dcBlocked * 1.35) * vol;
+        const onset = writeIdx < onsetSamples ? writeIdx / onsetSamples : 1.0;
+        out[writeIdx++] = Math.tanh(dcBlocked * 1.35) * vol * onset;
       }
     }
 
@@ -341,17 +444,36 @@ class MorasynthAllPoleProcessor extends AudioWorkletProcessor {
     this.a1 = new Float64Array(5);
     this.a2 = new Float64Array(5);
     this.g = new Float64Array(5);
+    this.dA1 = new Float64Array(5);
+    this.dA2 = new Float64Array(5);
+    this.dG = new Float64Array(5);
+    this.tA1 = new Float64Array(5);
+    this.tA2 = new Float64Array(5);
+    this.tG = new Float64Array(5);
     this.y1 = new Float64Array(5);
     this.y2 = new Float64Array(5);
-    this.nx1 = 0; this.nx2 = 0; this.nb1 = 0; this.nb2 = 0; this.ng = 1;
+
+    this.nx1 = 0; this.nx2 = 0;
+    this.nb1 = 0; this.nb2 = 0; this.ng = 1; this.nMix = 0;
+    this.dNb1 = 0; this.dNb2 = 0; this.dNg = 0; this.dNMix = 0;
     this.fb0 = 0; this.fb2 = 0; this.fa1 = 0; this.fa2 = 0;
+    this.dFb0 = 0; this.dFb2 = 0; this.dFa1 = 0; this.dFa2 = 0;
     this.fx1 = 0; this.fx2 = 0; this.fy1 = 0; this.fy2 = 0;
+
+    this.curF0 = 200; this.curOq = 0.54; this.curVoicing = 0;
+    this.curAp = 0.08; this.curAsp = 0; this.curFric = 0;
+    this.dF0 = 0; this.dOq = 0; this.dVoicing = 0;
+    this.dAp = 0; this.dAsp = 0; this.dFric = 0;
+
+    this.tF0 = 200; this.tOq = 0.54; this.tVoicing = 0;
+    this.tAp = 0.08; this.tAsp = 0; this.tFric = 0;
 
     this.phase = 0;
     this.vibPhase = 0;
     this.prevGlottal = 0;
     this.prevRad = 0;
     this.dcState = 0;
+    this.lpOut = 0;
     this.rng = 0x5f3759df;
     this.cycleJitter = 1.0;
 
@@ -360,7 +482,8 @@ class MorasynthAllPoleProcessor extends AudioWorkletProcessor {
     this.frameIdx = 0;
     this.sampleInFrame = 0;
     this.samplesPerFrame = Math.max(1, Math.round((${FRAME_STEP_MS} / 1000) * sampleRate));
-    this.continuousFrame = null;
+    this.elapsedSamples = 0;
+    this.onsetSamples = Math.max(1, Math.floor(sampleRate * 0.012));
     this.stopping = false;
     this.fadeGain = 1.0;
     this.params = { vibratoRate: 5.2, vibratoDepth: 0.06, jitter: 0.1, volume: 0.85 };
@@ -373,22 +496,29 @@ class MorasynthAllPoleProcessor extends AudioWorkletProcessor {
         this.frames = msg.frames || [];
         this.frameIdx = 0;
         this.sampleInFrame = 0;
+        this.elapsedSamples = 0;
         this.params = { ...this.params, ...msg.params };
         this.stopping = false;
         this.fadeGain = 1.0;
-        if (this.frames.length > 0) this.updateFilters(this.frames[0]);
+        if (this.frames.length > 0) {
+          this.snapTarget(this.calcTarget(this.frames[0]));
+          this.prepareRamp(this.frames[Math.min(1, this.frames.length - 1)]);
+        }
       } else if (msg.type === 'continuous') {
         this.mode = 'continuous';
-        this.continuousFrame = msg.frame;
+        this.elapsedSamples = 0;
         if (msg.params) this.params = { ...this.params, ...msg.params };
         this.stopping = false;
         this.fadeGain = 1.0;
-        if (this.continuousFrame) this.updateFilters(this.continuousFrame);
+        if (msg.frame) {
+          const t = this.calcTarget(msg.frame);
+          this.snapTarget(t);
+          this.setContinuousTarget(t);
+        }
       } else if (msg.type === 'update') {
         if (msg.params) this.params = { ...this.params, ...msg.params };
         if (msg.frame) {
-          this.continuousFrame = msg.frame;
-          this.updateFilters(this.continuousFrame);
+          this.setContinuousTarget(this.calcTarget(msg.frame));
         }
       } else if (msg.type === 'stop') {
         this.stopping = true;
@@ -403,35 +533,85 @@ class MorasynthAllPoleProcessor extends AudioWorkletProcessor {
     return ((s >>> 0) / 0xffffffff) * 2 - 1;
   }
 
-  updateFilters(frame) {
+  calcTarget(frame) {
+    const a1 = new Float64Array(5);
+    const a2 = new Float64Array(5);
+    const g = new Float64Array(5);
     for (let i = 0; i < 5; i++) {
       const f = Math.max(50, Math.min(sampleRate * 0.44, frame.f[i]));
-      const bw = Math.max(35, Math.min(600, frame.bw[i]));
+      const bw = Math.max(40, Math.min(600, frame.bw[i]));
       const r = Math.exp((-Math.PI * bw) / sampleRate);
       const w = (2 * Math.PI * f) / sampleRate;
-      this.a1[i] = -2 * r * Math.cos(w);
-      this.a2[i] = r * r;
-      this.g[i] = 1 + this.a1[i] + this.a2[i];
+      a1[i] = -2 * r * Math.cos(w);
+      a2[i] = r * r;
+      g[i] = 1 + a1[i] + a2[i];
     }
-    if (frame.nasalZeroDepth > 0.01 && frame.nasalZeroHz > 100) {
-      const rz = 0.72 + 0.22 * frame.nasalZeroDepth;
-      const wz = (2 * Math.PI * Math.min(sampleRate * 0.44, frame.nasalZeroHz)) / sampleRate;
-      this.nb1 = -2 * rz * Math.cos(wz);
-      this.nb2 = rz * rz;
-      const dc = 1 + this.nb1 + this.nb2;
-      this.ng = dc > 0.05 ? 1 / dc : 1;
-    } else {
-      this.nb1 = 0; this.nb2 = 0; this.ng = 1;
-    }
-    const ff = Math.max(300, Math.min(sampleRate * 0.44, frame.fricFreq));
-    const fq = Math.max(0.7, frame.fricQ);
+    const nMix = Math.max(0, Math.min(1, frame.nasalZeroDepth || 0));
+    const zHz = frame.nasalZeroHz > 100 ? frame.nasalZeroHz : 1150;
+    const rz = 0.78 + 0.14 * nMix;
+    const wz = (2 * Math.PI * Math.min(sampleRate * 0.44, zHz)) / sampleRate;
+    const nb1 = -2 * rz * Math.cos(wz);
+    const nb2 = rz * rz;
+    const dc = 1 + nb1 + nb2;
+    const ng = dc > 0.08 ? 1 / dc : 1;
+
+    const ff = Math.max(300, Math.min(sampleRate * 0.44, frame.fricFreq || 3500));
+    const fq = Math.max(0.7, frame.fricQ || 2.0);
     const w0 = (2 * Math.PI * ff) / sampleRate;
     const alpha = Math.sin(w0) / (2 * fq);
     const a0 = 1 + alpha;
-    this.fb0 = alpha / a0;
-    this.fb2 = -alpha / a0;
-    this.fa1 = (-2 * Math.cos(w0)) / a0;
-    this.fa2 = (1 - alpha) / a0;
+    return {
+      a1, a2, g, nb1, nb2, ng, nMix,
+      fb0: alpha / a0, fb2: -alpha / a0, fa1: (-2 * Math.cos(w0)) / a0, fa2: (1 - alpha) / a0,
+      f0: Math.max(50, Math.min(580, frame.f0)),
+      oq: Math.max(0.32, Math.min(0.78, frame.openQuotient)),
+      voicing: frame.voicing,
+      ap: frame.aperiodicity,
+      asp: frame.aspiration,
+      fric: frame.fricGain,
+    };
+  }
+
+  snapTarget(t) {
+    for (let i = 0; i < 5; i++) {
+      this.a1[i] = t.a1[i]; this.a2[i] = t.a2[i]; this.g[i] = t.g[i];
+    }
+    this.nb1 = t.nb1; this.nb2 = t.nb2; this.ng = t.ng; this.nMix = t.nMix;
+    this.fb0 = t.fb0; this.fb2 = t.fb2; this.fa1 = t.fa1; this.fa2 = t.fa2;
+    this.curF0 = t.f0; this.curOq = t.oq; this.curVoicing = t.voicing;
+    this.curAp = t.ap; this.curAsp = t.asp; this.curFric = t.fric;
+  }
+
+  setContinuousTarget(t) {
+    for (let i = 0; i < 5; i++) {
+      this.tA1[i] = t.a1[i]; this.tA2[i] = t.a2[i]; this.tG[i] = t.g[i];
+    }
+    this.tF0 = t.f0; this.tOq = t.oq; this.tVoicing = t.voicing;
+    this.tAp = t.ap; this.tAsp = t.asp; this.tFric = t.fric;
+  }
+
+  prepareRamp(nextFrame) {
+    const t = this.calcTarget(nextFrame);
+    const inv = 1 / this.samplesPerFrame;
+    for (let m = 0; m < 5; m++) {
+      this.dA1[m] = (t.a1[m] - this.a1[m]) * inv;
+      this.dA2[m] = (t.a2[m] - this.a2[m]) * inv;
+      this.dG[m] = (t.g[m] - this.g[m]) * inv;
+    }
+    this.dNb1 = (t.nb1 - this.nb1) * inv;
+    this.dNb2 = (t.nb2 - this.nb2) * inv;
+    this.dNg = (t.ng - this.ng) * inv;
+    this.dNMix = (t.nMix - this.nMix) * inv;
+    this.dFb0 = (t.fb0 - this.fb0) * inv;
+    this.dFb2 = (t.fb2 - this.fb2) * inv;
+    this.dFa1 = (t.fa1 - this.fa1) * inv;
+    this.dFa2 = (t.fa2 - this.fa2) * inv;
+    this.dF0 = (t.f0 - this.curF0) * inv;
+    this.dOq = (t.oq - this.curOq) * inv;
+    this.dVoicing = (t.voicing - this.curVoicing) * inv;
+    this.dAp = (t.ap - this.curAp) * inv;
+    this.dAsp = (t.asp - this.curAsp) * inv;
+    this.dFric = (t.fric - this.curFric) * inv;
   }
 
   process(_inputs, outputs) {
@@ -444,7 +624,7 @@ class MorasynthAllPoleProcessor extends AudioWorkletProcessor {
 
     const p = this.params;
     const vol = p.volume * 0.92;
-    const jitAmount = 0.004 + p.jitter * 0.012;
+    const jitAmount = 0.003 + p.jitter * 0.010;
 
     for (let k = 0; k < out.length; k++) {
       if (this.stopping) {
@@ -456,32 +636,53 @@ class MorasynthAllPoleProcessor extends AudioWorkletProcessor {
         }
       }
 
-      let frame;
       if (this.mode === 'frames') {
         if (this.frameIdx >= this.frames.length) {
           out.fill(0, k);
           this.mode = 'idle';
           return false;
         }
-        frame = this.frames[this.frameIdx];
-        if (this.sampleInFrame === 0) this.updateFilters(frame);
+        for (let m = 0; m < 5; m++) {
+          this.a1[m] += this.dA1[m];
+          this.a2[m] += this.dA2[m];
+          this.g[m] += this.dG[m];
+        }
+        this.nb1 += this.dNb1; this.nb2 += this.dNb2;
+        this.ng += this.dNg; this.nMix += this.dNMix;
+        this.fb0 += this.dFb0; this.fb2 += this.dFb2;
+        this.fa1 += this.dFa1; this.fa2 += this.dFa2;
+        this.curF0 += this.dF0; this.curOq += this.dOq;
+        this.curVoicing += this.dVoicing; this.curAp += this.dAp;
+        this.curAsp += this.dAsp; this.curFric += this.dFric;
+
         this.sampleInFrame++;
         if (this.sampleInFrame >= this.samplesPerFrame) {
           this.sampleInFrame = 0;
           this.frameIdx++;
+          if (this.frameIdx < this.frames.length) {
+            const nextF = this.frames[Math.min(this.frames.length - 1, this.frameIdx + 1)];
+            this.prepareRamp(nextF);
+          }
         }
       } else {
-        frame = this.continuousFrame;
-        if (!frame) {
-          out[k] = 0;
-          continue;
+        const sAlpha = 0.004;
+        for (let m = 0; m < 5; m++) {
+          this.a1[m] += sAlpha * (this.tA1[m] - this.a1[m]);
+          this.a2[m] += sAlpha * (this.tA2[m] - this.a2[m]);
+          this.g[m] += sAlpha * (this.tG[m] - this.g[m]);
         }
+        this.curF0 += sAlpha * (this.tF0 - this.curF0);
+        this.curOq += sAlpha * (this.tOq - this.curOq);
+        this.curVoicing += sAlpha * (this.tVoicing - this.curVoicing);
+        this.curAp += sAlpha * (this.tAp - this.curAp);
+        this.curAsp += sAlpha * (this.tAsp - this.curAsp);
+        this.curFric += sAlpha * (this.tFric - this.curFric);
       }
 
-      const oq = Math.max(0.32, Math.min(0.78, frame.openQuotient));
+      const oq = Math.max(0.32, Math.min(0.78, this.curOq));
       this.vibPhase += (2 * Math.PI * p.vibratoRate) / sampleRate;
-      const vib = Math.sin(this.vibPhase) * frame.f0 * 0.06 * p.vibratoDepth;
-      const f0 = Math.max(50, (frame.f0 + vib) * this.cycleJitter);
+      const vib = Math.sin(this.vibPhase) * this.curF0 * 0.06 * p.vibratoDepth;
+      const f0 = Math.max(50, (this.curF0 + vib) * this.cycleJitter);
 
       this.phase += f0 / sampleRate;
       if (this.phase >= 1) {
@@ -498,10 +699,10 @@ class MorasynthAllPoleProcessor extends AudioWorkletProcessor {
       this.prevGlottal = glottal;
 
       const white = this.nextNoise();
-      const psNoise = white * frame.aperiodicity * (0.15 + 0.85 * Math.max(0, glottal)) * 0.22;
-      const steadyAsp = white * frame.aspiration * 0.16;
+      const psNoise = white * this.curAp * (0.15 + 0.85 * Math.max(0, glottal)) * 0.22;
+      const steadyAsp = white * this.curAsp * 0.16;
 
-      let x = gDeriv * frame.voicing * 14.0 + psNoise * frame.voicing * 2.2 + steadyAsp * 2.0;
+      let x = gDeriv * this.curVoicing * 14.0 + psNoise * this.curVoicing * 2.2 + steadyAsp * 2.0;
       for (let m = 0; m < 5; m++) {
         const y = this.g[m] * x - this.a1[m] * this.y1[m] - this.a2[m] * this.y2[m];
         this.y2[m] = this.y1[m];
@@ -509,25 +710,26 @@ class MorasynthAllPoleProcessor extends AudioWorkletProcessor {
         x = this.y1[m];
       }
 
-      if (this.nb1 !== 0 || this.nb2 !== 0) {
-        const ny = (x + this.nb1 * this.nx1 + this.nb2 * this.nx2) * this.ng;
-        this.nx2 = this.nx1; this.nx1 = x; x = ny;
-      } else {
-        this.nx2 = this.nx1; this.nx1 = x;
-      }
+      const nasalFiltered = (x + this.nb1 * this.nx1 + this.nb2 * this.nx2) * this.ng;
+      this.nx2 = this.nx1;
+      this.nx1 = x;
+      x = x * (1 - this.nMix) + nasalFiltered * this.nMix;
 
       const rad = x - 0.82 * this.prevRad;
       this.prevRad = x;
 
       const fy = this.fb0 * white + this.fb2 * this.fx2 - this.fa1 * this.fy1 - this.fa2 * this.fy2;
       this.fx2 = this.fx1; this.fx1 = white; this.fy2 = this.fy1; this.fy1 = fy;
-      const fric = fy * frame.fricGain * 0.65;
+      const fric = fy * this.curFric * 0.65;
 
       const mixed = rad * 1.15 + fric;
-      const dcBlocked = mixed - this.dcState;
+      this.lpOut += 0.68 * (mixed - this.lpOut);
+      const dcBlocked = this.lpOut - this.dcState;
       this.dcState += 0.004 * dcBlocked;
 
-      out[k] = Math.tanh(dcBlocked * 1.35) * vol * this.fadeGain;
+      const onset = this.elapsedSamples < this.onsetSamples ? this.elapsedSamples / this.onsetSamples : 1.0;
+      this.elapsedSamples++;
+      out[k] = Math.tanh(dcBlocked * 1.35) * vol * this.fadeGain * onset;
     }
 
     return true;
