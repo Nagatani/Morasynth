@@ -1,0 +1,181 @@
+{
+  "version": "0.19.0",
+  "dir": "src/letforge",
+  "format": "react-modules",
+  "preset": "minimal",
+  "components": {
+    "button": {
+      "wired": false
+    },
+    "icon-button": {
+      "wired": false
+    },
+    "button-group": {
+      "wired": false
+    },
+    "badge": {
+      "wired": false
+    },
+    "tag": {
+      "wired": false
+    },
+    "text-input": {
+      "wired": true
+    },
+    "textarea": {
+      "wired": false
+    },
+    "slider": {
+      "wired": false
+    },
+    "switch": {
+      "wired": false
+    },
+    "segmented-control": {
+      "wired": false
+    },
+    "tabs": {
+      "wired": false
+    },
+    "card": {
+      "wired": false
+    },
+    "alert": {
+      "wired": true
+    },
+    "progress-bar": {
+      "wired": false
+    },
+    "tooltip": {
+      "wired": false
+    },
+    "divider": {
+      "wired": false
+    },
+    "heading": {
+      "wired": false
+    },
+    "text": {
+      "wired": false
+    },
+    "empty-state": {
+      "wired": false
+    },
+    "toast": {
+      "wired": true
+    }
+  },
+  "sound": false,
+  "icons": [
+    "alert-triangle",
+    "arrow-right",
+    "check",
+    "check-circle",
+    "database",
+    "download",
+    "help-circle",
+    "info",
+    "link",
+    "lock",
+    "mail",
+    "music",
+    "pause",
+    "pencil",
+    "phone",
+    "play",
+    "plus",
+    "repeat",
+    "rotate-ccw",
+    "search",
+    "sliders",
+    "sparkles",
+    "stop",
+    "tag",
+    "trash",
+    "unlock",
+    "upload",
+    "volume-2",
+    "volume-x",
+    "x",
+    "x-circle"
+  ],
+  "animations": [],
+  "motion": false,
+  "inspector": false,
+  "iconSets": true,
+  "singlePreset": true,
+  "files": {
+    "components/Alert.module.css": "b396c555c3f40117",
+    "components/Alert.tsx": "6556e72184586de4",
+    "components/Badge.module.css": "5e901f56b7c222de",
+    "components/Badge.tsx": "fdeeca8b7f2d9766",
+    "components/Button.module.css": "7ffd9549efc90ef7",
+    "components/Button.tsx": "0493171569445eed",
+    "components/ButtonGroup.module.css": "12bafc4026a3f9da",
+    "components/ButtonGroup.tsx": "396e6a9d8cd81a18",
+    "components/Card.module.css": "e521f507b85e2c45",
+    "components/Card.tsx": "fd6a3626bd4fc172",
+    "components/Divider.module.css": "08a4910aa371bdf7",
+    "components/Divider.tsx": "16a98e73bb6eb6dc",
+    "components/EmptyState.module.css": "60b17b3776a6640d",
+    "components/EmptyState.tsx": "92043730ce8c7f44",
+    "components/Field.module.css": "68c9b3467095d793",
+    "components/Field.tsx": "ab84fe35ef258ed8",
+    "components/Heading.module.css": "d08b20fb043e9293",
+    "components/Heading.tsx": "686aa52efa469f97",
+    "components/IconButton.tsx": "fdb801a5f4f641ce",
+    "components/IconSetProvider.tsx": "d7950e048644c6ed",
+    "components/ProgressBar.module.css": "de249bd989fc1448",
+    "components/ProgressBar.tsx": "609b0c178707481d",
+    "components/SegmentedControl.module.css": "d224264b04dd18c2",
+    "components/SegmentedControl.tsx": "89104d3f9766ab7d",
+    "components/Skeleton.module.css": "1fdd5649d07af8cc",
+    "components/Skeleton.tsx": "c7fe2b68103dfd5b",
+    "components/Slider.module.css": "255f285b3c4e92e4",
+    "components/Slider.tsx": "60a27326b3462561",
+    "components/Switch.module.css": "c8b3d62881bd52e0",
+    "components/Switch.tsx": "69bae9b01b9bd834",
+    "components/Tabs.module.css": "9c8569987eea99bb",
+    "components/Tabs.tsx": "fb973a0979fdda76",
+    "components/Tag.module.css": "a88b78cade8a875e",
+    "components/Tag.tsx": "22b0ac1bd2d0aca8",
+    "components/Text.module.css": "8219908b93224f9f",
+    "components/Text.tsx": "5eab274e74867c27",
+    "components/TextInput.module.css": "86416dea92cb42f5",
+    "components/TextInput.tsx": "90c6098b4763fda3",
+    "components/Textarea.module.css": "6dea4ee2eca44c2c",
+    "components/Textarea.tsx": "2792ef51c91284f2",
+    "components/Toast.module.css": "9818c2063007c376",
+    "components/Toast.tsx": "c0cae95e5ede4304",
+    "components/Tooltip.module.css": "5548da99fc32e9ba",
+    "components/Tooltip.tsx": "f2478d9a9ee5af61",
+    "components/lib/cx.ts": "cc6809fbe1a5aa4c",
+    "components/lib/icons.tsx": "4f1b1439490e75c0",
+    "components/lib/motion.ts": "a8a42c5f2e3019b5",
+    "components/lib/position.ts": "b1ab729eb1f9a119",
+    "components/lib/useControllable.ts": "9e9e07d5685e4a75",
+    "components/lib/useFloating.ts": "be6ebc363abc7e08",
+    "icons/create.tsx": "ae234460b062e6ae",
+    "icons/icons.tsx": "91579ed548a72d96",
+    "icons/sets/create.tsx": "3ebd4e96841cc129",
+    "icons/switchable.tsx": "05aafed4a6bd1c70",
+    "index.ts": "e99e055a718d4232",
+    "kit/core/controller.ts": "b927182a34b3a034",
+    "kit/core/dispatcher.ts": "ca089376180b5665",
+    "kit/core/engine.ts": "6a0e171c99064143",
+    "kit/core/events.ts": "6c87f9b1e01b916e",
+    "kit/core/icons.ts": "7c6b4221a18dc372",
+    "kit/core/presets.ts": "cf3921abb5084c14",
+    "kit/react/Alert.tsx": "c2a7a26d0f883a85",
+    "kit/react/Icon.tsx": "dd497d7d4dea9713",
+    "kit/react/LetforgeProvider.tsx": "3d107ff3afe5562f",
+    "kit/react/TextInput.tsx": "6b8ed1c6544b1ddd",
+    "kit/react/Toast.tsx": "41c032d92d5f04d7",
+    "kit/react/context.ts": "8c5183f7225deb77",
+    "kit/react/icon-set.ts": "068d1fbcf95aafc8",
+    "kit/react/role-icon.tsx": "d38595a8e5f0728e",
+    "kit/react/ui-icons.ts": "bdd012317b6c6a5e",
+    "theme/base.css": "23180edad489e630",
+    "theme/tokens.css": "73e09ddf682130dc"
+  }
+}
