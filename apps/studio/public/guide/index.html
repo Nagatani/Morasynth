@@ -343,7 +343,9 @@
           <span id="status" class="badge">IPADIC 辞書ロード中: 0%</span>
         </div>
 
-        <textarea id="input" aria-label="読み上げテキスト">本日は晴天なり。橋の端で箸を使う。</textarea>
+        <textarea id="input" aria-label="読み上げテキスト">東京駅の新幹線ホームで、青い空を見上げました。</textarea>
+
+        <div class="row" id="sampleRow" aria-label="サンプル例文"></div>
 
         <div class="row">
           <label for="mode" style="font-size: 0.82rem; color: var(--muted);">合成エンジン:</label>
@@ -534,9 +536,31 @@ const tts = new Morasynth({
 
       const statusEl = document.getElementById('status');
       const inputEl = document.getElementById('input');
+      const sampleRowEl = document.getElementById('sampleRow');
       const modeEl = document.getElementById('mode');
       const presetEl = document.getElementById('preset');
       const logEl = document.getElementById('log');
+
+      const SAMPLES = [
+        ['同音異義語', '橋の端で箸を使う。'],
+        ['藤崎F0・複合名詞', '東京駅の新幹線ホームで、青い空を見上げました。'],
+        ['撥音「ん」同化', '散歩の途中で、案内板を見ながら新聞と音楽を楽しみました。'],
+        ['は行異音', '春の光が降り注ぐ部屋で、ほっと一息つきました。'],
+        ['母音無声化', '北風が吹いてきました。明日は少し涼しくなります。'],
+        ['数字・英単語', '3時15分に、Web APIとAIで1,500円の注文を100%完了しました。'],
+      ];
+      for (const [label, sentence] of SAMPLES) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = label;
+        b.title = sentence;
+        b.style.fontSize = '0.78rem';
+        b.style.padding = '0.3rem 0.6rem';
+        b.addEventListener('click', () => {
+          inputEl.value = sentence;
+        });
+        sampleRowEl.appendChild(b);
+      }
 
       for (const preset of Object.values(VOICE_PRESETS)) {
         const opt = document.createElement('option');

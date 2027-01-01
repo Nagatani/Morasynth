@@ -44,12 +44,24 @@ import { VowelPad } from './components/VowelPad';
 
 const STORAGE_KEY = 'morasynth-studio-settings-v1';
 
-const SAMPLE_SENTENCES = [
-  '本日は晴天なり。',
-  '2027年1月1日、あけましておめでとうございます！',
-  '橋の端で箸を使う。',
-  'これはテストですか？',
-  'すもももももももものうち',
+const SAMPLE_SENTENCES: Array<{ label: string; text: string }> = [
+  { label: '定番・明瞭度', text: '本日は晴天なり。' },
+  { label: '同音異義語アクセント', text: '橋の端で箸を使う。' },
+  { label: '藤崎F0・複合名詞', text: '東京駅の新幹線ホームで、青い空を見上げました。' },
+  { label: '疑問調・無声化', text: 'これはテストですか？昨日は本当に楽しかったですね。' },
+  { label: '母音無声化', text: '北風が吹いてきました。明日は少し涼しくなります。' },
+  { label: '撥音「ん」調音点同化', text: '散歩の途中で、案内板を見ながら新聞と音楽を楽しみました。' },
+  { label: 'は行異音 (はひふへほ)', text: '春の光が降り注ぐ部屋で、ほっと一息つきました。' },
+  { label: 'か行・が行バースト差', text: '柿と木苺と栗とケーキと珈琲を、きれいに並べました。' },
+  { label: '促音「っ」・摩擦延長', text: 'しっかり走って、さっさと出発しましょう。' },
+  { label: 'ら行弾き音・早口', text: 'すもももももももものうち、隣の客はよく柿食う客だ。' },
+  { label: '鼻音・母音鼻音化', text: 'みんなでおいしいラーメンとあんぱんを食べました。' },
+  { label: '日付・挨拶', text: '2027年1月1日、あけましておめでとうございます！' },
+  { label: '数字・時刻・英単語', text: '3時15分に、Web APIとAIで1,500円の注文を100%完了しました。' },
+  {
+    label: 'ニュース長文・息継ぎ',
+    text: 'おはようございます。今日の東京は朝からよく晴れ、最高気温は二十二度の予想です。お出かけ日和になるでしょう。',
+  },
 ];
 
 const SYNTHESIS_MODE_OPTIONS: Array<{
@@ -143,7 +155,7 @@ export function App() {
   const { mode, update: updateTheme } = useLetforge();
   const { toast } = useToast();
 
-  const [text, setText] = useState(SAMPLE_SENTENCES[2]);
+  const [text, setText] = useState(SAMPLE_SENTENCES[2].text);
   const [params, setParams] = useState<VoiceParams>(initial.params);
   const [outputVolume, setOutputVolume] = useState<number>(initial.params.volume);
   const [isMuted, setIsMuted] = useState<boolean>(false);
@@ -520,13 +532,14 @@ export function App() {
               <div className="studio-sample-list">
                 {SAMPLE_SENTENCES.map((sample) => (
                   <Button
-                    key={sample}
+                    key={sample.label}
                     size="sm"
-                    variant={text === sample ? 'secondary' : 'outline'}
+                    variant={text === sample.text ? 'secondary' : 'outline'}
                     className="studio-sample-btn"
-                    onClick={() => setText(sample)}
+                    title={sample.text}
+                    onClick={() => setText(sample.text)}
                   >
-                    {sample}
+                    {sample.label}
                   </Button>
                 ))}
               </div>
