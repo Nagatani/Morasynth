@@ -375,60 +375,71 @@
         </div>
       </section>
 
-      <!-- 2. 最小構成での音声・ライブ聴き比べ -->
+      <!-- 2. 構成別ライブ聴き比べ（Kuromojiなし vs 全部入り） -->
       <section class="card">
-        <h2>2. 最小構成で使うとどんな音声になる？（ライブ聴き比べ）</h2>
+        <h2>2. 構成別ライブ聴き比べ（最小構成・Kuromoji なし vs 全部入り）</h2>
         <p class="desc">
-          オプションを一切渡さず <code>new Morasynth()</code> だけで呼び出した場合、辞書ファイル（IPADIC）不要・<code>AudioWorklet</code> 不要の
-          <strong>「かなフォールバック ＋ 標準フォルマント合成（<code>formant</code>）＋ 標準女性声質」</strong>で即座に発声します。
-          下のボタンで、<strong>完全最小構成（引数なし）</strong>と<strong>1行だけ <code>synthesisMode: 'hnm'</code> を足した辞書なし構成</strong>の音を直接聴き比べできます。
+          Morasynth は用途に応じて <strong>Kuromoji（形態素解析・IPADIC 辞書）を使わない超軽量構成</strong>から、<strong>漢字・同音異義語アクセントまで全対応する全部入り構成</strong>まで選べます。
+          下の 3 ボタンで、同じ文（「おはようございます。本日は晴天なり。橋の端で箸を使う。」）の聴こえ方の違いを直接比較できます。
         </p>
 
         <div class="code-wrap">
           <button class="copy-btn" type="button" data-copy="code-minimal">コピー</button>
-          <pre id="code-minimal"><code>// 最小構成（辞書配置なし・オプションなし・2行で即発声）
-const tts = new Morasynth();
-await tts.speak('おはようございます。ほんじつは、せいてんなり。');
+          <pre id="code-minimal"><code>// ① 最小構成・Kuromoji なし（辞書不要・AudioWorklet 不要・標準 formant）
+import { MorasynthSynth } from 'morasynth/synth';
+const minSynth = new MorasynthSynth();
+await minSynth.speak('おはようございます。ほんじつは、せいてんなり。はしのはしで、はしをつかう。');
 
-// おすすめ最小構成（辞書なしのまま1行だけ HNM を指定すると一気にクリアになります）
-const clearTts = new Morasynth({ synthesisMode: 'hnm' });
-await clearTts.speak('おはようございます。ほんじつは、せいてんなり。');</code></pre>
+// ② Kuromoji なし＋HNM（辞書依存ゼロのままクリアな HNM 音質に）
+const hnmSynth = new MorasynthSynth({ synthesisMode: 'hnm' });
+await hnmSynth.speak('おはようございます。ほんじつは、せいてんなり。はしのはしで、はしをつかう。');
+
+// ③ 全部入り推奨（Kuromoji / IPADIC 辞書 ＋ 漢字・アクセント推定 ＋ HNM）
+import { Morasynth } from 'morasynth';
+const fullTts = new Morasynth({ dictPath: '/dict/', synthesisMode: 'hnm' });
+await fullTts.ready();
+await fullTts.speak('おはようございます。本日は晴天なり。橋の端で箸を使う。');</code></pre>
         </div>
 
         <div class="row">
-          <button id="minFormantBtn" class="primary" type="button">最小構成で再生（引数なし / formant）</button>
-          <button id="minHnmBtn" type="button">辞書なし＋1行指定で再生（hnm）</button>
+          <button id="minFormantBtn" type="button">① 最小構成で再生（Kuromojiなし / formant）</button>
+          <button id="minHnmBtn" type="button">② Kuromojiなし＋HNMで再生（かなのみ）</button>
+          <button id="fullHnmBtn" class="primary" type="button">③ 全部入りで再生（Kuromoji＋HNM / 漢字対応）</button>
           <button id="minStopBtn" type="button">停止</button>
         </div>
+
+        <p id="minCompareStatus" class="desc" style="font-family: var(--mono); font-size: 0.8rem;">
+          ボタンを押すと、各構成で再生中の入力テキストとアクセント解析の違いを表示します。
+        </p>
 
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>構成パターン</th>
-                <th>必要な準備</th>
+                <th>Kuromoji / IPADIC</th>
                 <th>読める文字</th>
-                <th>音声の特徴</th>
+                <th>アクセント・音質の特徴</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td><strong>完全最小構成</strong><br><code>new Morasynth()</code></td>
-                <td>JS 読み込みのみ（辞書不要）</td>
-                <td>ひらがな・カタカナ・数字・英単語（漢字は警告を出してスキップ）</td>
-                <td>レトロで軽快な標準 Biquad フォルマント音。<code>AudioWorklet</code> 非対応環境でも動作</td>
+                <td><strong>① 最小構成（最軽量）</strong><br><code>new MorasynthSynth()</code></td>
+                <td>不要（バンドル依存ゼロ）</td>
+                <td>ひらがな・カタカナのみ</td>
+                <td>句読点区切りの簡易イントネーション＋標準 Biquad フォルマント音。<code>AudioWorklet</code> 非対応環境でも動作</td>
               </tr>
               <tr>
-                <td><strong>辞書なし＋HNM 1行指定</strong><br><code>new Morasynth({ synthesisMode: 'hnm' })</code></td>
-                <td>JS 読み込みのみ（辞書不要）</td>
-                <td>ひらがな・カタカナ・数字・英単語</td>
-                <td>倍音加算＋BAP＋ステレオ初期反射により、ノイズ極小で非常にクリアな発声</td>
+                <td><strong>② Kuromoji なし＋HNM</strong><br><code>new MorasynthSynth({ synthesisMode: 'hnm' })</code></td>
+                <td>不要（辞書配信ゼロ）</td>
+                <td>ひらがな・カタカナ（または手動 <code>UtterancePlan</code>）</td>
+                <td>ノイズ極小のクリアな HNM 音質。ただし単語境界・同音異義語（橋/端/箸）の自動アクセント推定は行われない</td>
               </tr>
               <tr>
-                <td><strong>フル推奨構成</strong><br><code>{ dictPath: '/dict/', synthesisMode: 'hnm' }</code></td>
-                <td>JS ＋ IPADIC 辞書配置</td>
+                <td><strong>③ 全部入り推奨構成</strong><br><code>new Morasynth({ dictPath: '/dict/', synthesisMode: 'hnm' })</code></td>
+                <td>使用（IPADIC 12ファイル）</td>
                 <td>漢字・数字・助数詞・英単語まじりの自然な日本語全文</td>
-                <td>IPADIC 形態素解析＋複合名詞アクセント＋藤崎 F0＋HNM の最高品質</td>
+                <td>IPADIC 形態素解析＋同音異義語／複合名詞アクセント推定＋藤崎 F0＋Catathesis＋HNM の最高品質</td>
               </tr>
             </tbody>
           </table>
@@ -596,7 +607,7 @@ const tts = new Morasynth({
     <!-- ビルド済み UMD 単体バンドルを読み込み -->
     <script src="../lib/morasynth.umd.js"></script>
     <script>
-      const { Morasynth, VOICE_PRESETS } = window.Morasynth;
+      const { Morasynth, MorasynthSynth, VOICE_PRESETS } = window.Morasynth;
 
       const statusEl = document.getElementById('status');
       const inputEl = document.getElementById('input');
@@ -699,36 +710,57 @@ const tts = new Morasynth({
         tts.stop();
       });
 
-      // Minimal zero-option vs 1-option HNM live comparison
-      const MINIMAL_SAMPLE = 'おはようございます。ほんじつは、せいてんなり。';
-      let minimalDefaultTts = null;
-      let minimalHnmTts = null;
+      // Minimal (no Kuromoji / formant) vs No-Kuromoji HNM vs Full (Kuromoji + HNM) live comparison
+      const MINIMAL_KANA_SAMPLE = 'おはようございます。ほんじつは、せいてんなり。はしのはしで、はしをつかう。';
+      const FULL_KANJI_SAMPLE = 'おはようございます。本日は晴天なり。橋の端で箸を使う。';
+      const minCompareStatusEl = document.getElementById('minCompareStatus');
+      let minimalDefaultSynth = null;
+      let minimalHnmSynth = null;
 
       function stopMinimalPlayers() {
-        minimalDefaultTts?.stop();
-        minimalHnmTts?.stop();
+        minimalDefaultSynth?.stop();
+        minimalHnmSynth?.stop();
       }
 
       document.getElementById('minFormantBtn').addEventListener('click', async () => {
         tts.stop();
         stopMinimalPlayers();
-        if (!minimalDefaultTts) {
-          minimalDefaultTts = new Morasynth();
+        if (!minimalDefaultSynth) {
+          minimalDefaultSynth = new MorasynthSynth();
         }
-        await minimalDefaultTts.speak(MINIMAL_SAMPLE);
+        minCompareStatusEl.textContent = `再生中 [① 最小構成・Kuromojiなし / formant]: 「${MINIMAL_KANA_SAMPLE}」（かな直指定・単語アクセント推定なし）`;
+        await minimalDefaultSynth.speak(MINIMAL_KANA_SAMPLE);
       });
 
       document.getElementById('minHnmBtn').addEventListener('click', async () => {
         tts.stop();
         stopMinimalPlayers();
-        if (!minimalHnmTts) {
-          minimalHnmTts = new Morasynth({ synthesisMode: 'hnm' });
+        if (!minimalHnmSynth) {
+          minimalHnmSynth = new MorasynthSynth({ synthesisMode: 'hnm' });
         }
-        await minimalHnmTts.speak(MINIMAL_SAMPLE);
+        minCompareStatusEl.textContent = `再生中 [② Kuromojiなし＋HNM / かなのみ]: 「${MINIMAL_KANA_SAMPLE}」（クリアな HNM 音質・単語アクセント推定なし）`;
+        await minimalHnmSynth.speak(MINIMAL_KANA_SAMPLE);
+      });
+
+      document.getElementById('fullHnmBtn').addEventListener('click', async () => {
+        tts.stop();
+        stopMinimalPlayers();
+        const prevMode = tts.getSynthesisMode();
+        tts.setSynthesisMode('hnm');
+        const plan = tts.analyze(FULL_KANJI_SAMPLE);
+        const accSummary = plan.accentPhrases.map((p) => `${p.surface}(核:${p.accent})`).join(' / ');
+        minCompareStatusEl.textContent = `再生中 [③ 全部入り Kuromoji＋HNM]: ${accSummary}`;
+        try {
+          await tts.speakPlan(plan);
+        } finally {
+          tts.setSynthesisMode(prevMode);
+        }
       });
 
       document.getElementById('minStopBtn').addEventListener('click', () => {
+        tts.stop();
         stopMinimalPlayers();
+        minCompareStatusEl.textContent = '停止しました。';
       });
 
       document.getElementById('wavBtn').addEventListener('click', async () => {
