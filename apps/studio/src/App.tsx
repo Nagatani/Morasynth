@@ -3,7 +3,9 @@ import {
   Morasynth,
   VOICE_PRESETS,
   DEFAULT_VOWEL_FORMANTS,
+  DEFAULT_FORMANT_ENHANCEMENTS,
   type DictState,
+  type FormantEnhancements,
   type SynthesisMode,
   type UtterancePlan,
   type VoiceParams,
@@ -37,6 +39,7 @@ import { AccentEditor } from './components/AccentEditor';
 import { VoicePanel } from './components/VoicePanel';
 import { VowelPad } from './components/VowelPad';
 import { WebSpeechCompare } from './components/WebSpeechCompare';
+import { EnhancementLab } from './components/EnhancementLab';
 
 const STORAGE_KEY = 'morasynth-studio-settings-v1';
 
@@ -53,6 +56,7 @@ function loadSavedState(): {
   presetId: VoicePresetId | 'custom';
   vowelFormants: VowelFormantMap;
   synthesisMode: SynthesisMode;
+  enhancements: FormantEnhancements;
 } {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -62,6 +66,7 @@ function loadSavedState(): {
         params: { ...VOICE_PRESETS.female.params, ...(parsed.params ?? {}) },
         presetId: parsed.presetId ?? 'custom',
         synthesisMode: parsed.synthesisMode === 'articulatory' ? 'articulatory' : 'formant',
+        enhancements: { ...DEFAULT_FORMANT_ENHANCEMENTS, ...(parsed.enhancements ?? {}) },
         vowelFormants: {
           a: { ...DEFAULT_VOWEL_FORMANTS.a, ...(parsed.vowelFormants?.a ?? {}) },
           i: { ...DEFAULT_VOWEL_FORMANTS.i, ...(parsed.vowelFormants?.i ?? {}) },
@@ -78,6 +83,7 @@ function loadSavedState(): {
     params: { ...VOICE_PRESETS.female.params },
     presetId: 'female',
     synthesisMode: 'formant',
+    enhancements: { ...DEFAULT_FORMANT_ENHANCEMENTS },
     vowelFormants: structuredClone(DEFAULT_VOWEL_FORMANTS),
   };
 }
@@ -92,6 +98,7 @@ export function App() {
   const [activePresetId, setActivePresetId] = useState<VoicePresetId | 'custom'>(initial.presetId);
   const [vowelFormants, setVowelFormants] = useState<VowelFormantMap>(initial.vowelFormants);
   const [synthesisMode, setSynthesisMode] = useState<SynthesisMode>(initial.synthesisMode);
+  const [enhancements, setEnhancements] = useState<FormantEnhancements>(initial.enhancements);
 
   const [dictState, setDictState] = useState<DictState>('loading');
   const [dictProgress, setDictProgress] = useState(0);
@@ -116,6 +123,7 @@ export function App() {
       voice: initial.params,
       vowelFormants: initial.vowelFormants,
       synthesisMode: initial.synthesisMode,
+      enhancements: initial.enhancements,
     });
   }
   const tts = ttsRef.current;
@@ -169,12 +177,12 @@ export function App() {
     try {
       localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify({ params, presetId: activePresetId, vowelFormants, synthesisMode })
+        JSON.stringify({ params, presetId: activePresetId, vowelFormants, synthesisMode, enhancements })
       );
     } catch {
       // Ignore quota errors
     }
-  }, [params, activePresetId, vowelFormants, synthesisMode]);
+  }, [params, activePresetId, vowelFormants, synthesisMode, enhancements]);
 
   useEffect(() => {
     if (!text.trim()) {
@@ -248,6 +256,15 @@ export function App() {
         const edited = updater(prev);
         return tts.recomputeProsody(edited);
       });
+    },
+    [tts]
+  );
+
+  const handleChangeEnhancements = useCallback(
+    (next: FormantEnhancements) => {
+      setEnhancements(next);
+      tts.setFormantEnhancements(next);
+      setPlan((prev) => (prev ? tts.recomputeProsody(prev) : prev));
     },
     [tts]
   );
@@ -497,6 +514,14 @@ export function App() {
             activeVowel={activePadVowel}
             onStartVowel={handleStartPadVowel}
             onStopVowel={handleStopPadVowel}
+          />
+
+          <EnhancementLab
+            tts={tts}
+            enhancements={enhancements}
+            synthesisMode={synthesisMode}
+            onChangeEnhancements={handleChangeEnhancements}
+            onPlaySample={handlePlay}
           />
 
           <WebSpeechCompare
