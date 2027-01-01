@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { Morasynth, Vowel, VowelFormantMap } from 'morasynth';
+import { Card } from '../letforge';
 
 interface VisualizerCanvasProps {
   tts: Morasynth;
@@ -10,6 +11,11 @@ interface VisualizerCanvasProps {
 }
 
 const MAX_DISPLAY_HZ = 5000;
+
+function readToken(name: string, fallback: string): string {
+  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return value || fallback;
+}
 
 export function VisualizerCanvas({
   tts,
@@ -59,18 +65,26 @@ export function VisualizerCanvas({
         canvas.height = Math.floor(height * dpr);
       }
 
+      const bg = readToken('--tl-surface-sunken', '#f2f2f3');
+      const border = readToken('--tl-border', '#e4e4e7');
+      const muted = readToken('--tl-text-muted', '#5c5c66');
+      const accent = readToken('--tl-accent', '#17171a');
+      const info = readToken('--tl-info', '#0b63d6');
+      const danger = readToken('--tl-danger', '#c92a32');
+      const warning = readToken('--tl-warning', '#9a6200');
+      const success = readToken('--tl-success', '#1a7f45');
+
       ctx.save();
       ctx.scale(dpr, dpr);
 
-      // Background
-      ctx.fillStyle = '#090e1a';
+      ctx.fillStyle = bg;
       ctx.fillRect(0, 0, width, height);
 
       const midX = Math.floor(width * 0.44);
-      const pad = 10;
+      const pad = 12;
 
-      // Subtle grid lines
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.1)';
+      // Grid divider & center line
+      ctx.strokeStyle = border;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(midX, 0);
@@ -81,13 +95,13 @@ export function VisualizerCanvas({
 
       const node = ensureAnalyser();
 
-      // --- Left: Oscilloscope (Time Domain) ---
-      ctx.fillStyle = '#64748b';
+      // Left: Time-domain Oscilloscope
+      ctx.fillStyle = muted;
       ctx.font = '10px ui-monospace, SFMono-Regular, monospace';
-      ctx.fillText('WAVEFORM', pad, 14);
+      ctx.fillText('WAVEFORM', pad, 16);
 
-      ctx.strokeStyle = '#22d3ee';
-      ctx.lineWidth = 1.75;
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
 
       const waveWidth = midX - pad * 2;
@@ -107,25 +121,24 @@ export function VisualizerCanvas({
       }
       ctx.stroke();
 
-      // --- Right: Frequency Spectrum (0 - 5 kHz) + F1-F3 Markers ---
+      // Right: Frequency Spectrum (0 - 5 kHz) + F1-F3 Markers
       const specLeft = midX + pad;
       const specWidth = width - specLeft - pad;
       const specBottom = height - 18;
-      const specHeight = specBottom - 20;
+      const specHeight = specBottom - 22;
 
-      ctx.fillStyle = '#64748b';
-      ctx.fillText('SPECTRUM (0 - 5 kHz)', specLeft, 14);
+      ctx.fillStyle = muted;
+      ctx.fillText('SPECTRUM (0 – 5 kHz)', specLeft, 16);
 
-      // Frequency tick labels
       for (const hz of [1000, 2000, 3000, 4000]) {
         const tx = specLeft + (hz / MAX_DISPLAY_HZ) * specWidth;
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+        ctx.strokeStyle = border;
         ctx.beginPath();
-        ctx.moveTo(tx, 20);
+        ctx.moveTo(tx, 22);
         ctx.lineTo(tx, specBottom);
         ctx.stroke();
 
-        ctx.fillStyle = '#475569';
+        ctx.fillStyle = muted;
         ctx.fillText(`${hz / 1000}k`, tx - 8, height - 4);
       }
 
@@ -137,12 +150,8 @@ export function VisualizerCanvas({
           Math.floor((MAX_DISPLAY_HZ / nyquist) * freqData.length)
         );
 
-        const grad = ctx.createLinearGradient(0, 20, 0, specBottom);
-        grad.addColorStop(0, 'rgba(34, 211, 238, 0.85)');
-        grad.addColorStop(0.6, 'rgba(59, 130, 246, 0.5)');
-        grad.addColorStop(1, 'rgba(30, 58, 138, 0.15)');
-
-        ctx.fillStyle = grad;
+        ctx.fillStyle = accent;
+        ctx.globalAlpha = 0.14;
         ctx.beginPath();
         ctx.moveTo(specLeft, specBottom);
         for (let b = 0; b <= maxBin; b++) {
@@ -154,8 +163,9 @@ export function VisualizerCanvas({
         ctx.lineTo(specLeft + specWidth, specBottom);
         ctx.closePath();
         ctx.fill();
+        ctx.globalAlpha = 1;
 
-        ctx.strokeStyle = '#38bdf8';
+        ctx.strokeStyle = accent;
         ctx.lineWidth = 1.4;
         ctx.beginPath();
         for (let b = 0; b <= maxBin; b++) {
@@ -168,14 +178,14 @@ export function VisualizerCanvas({
         ctx.stroke();
       }
 
-      // F1 - F3 Formant Peak Markers
+      // F1 - F3 Formant Markers
       const currentVowel = propsRef.current.activeVowel ?? 'a';
       const target = propsRef.current.vowelFormants[currentVowel];
       const shift = propsRef.current.formantShift;
       const markers = [
-        { label: 'F1', hz: target.f1 * shift, color: '#f472b6' },
-        { label: 'F2', hz: target.f2 * shift, color: '#fbbf24' },
-        { label: 'F3', hz: target.f3 * shift, color: '#a78bfa' },
+        { label: 'F1', hz: target.f1 * shift, color: danger },
+        { label: 'F2', hz: target.f2 * shift, color: info },
+        { label: 'F3', hz: target.f3 * shift, color: success || warning },
       ];
 
       for (const m of markers) {
@@ -185,14 +195,14 @@ export function VisualizerCanvas({
         ctx.lineWidth = 1.25;
         ctx.setLineDash([3, 3]);
         ctx.beginPath();
-        ctx.moveTo(mx, 20);
+        ctx.moveTo(mx, 22);
         ctx.lineTo(mx, specBottom);
         ctx.stroke();
         ctx.setLineDash([]);
 
         ctx.fillStyle = m.color;
         ctx.font = 'bold 10px ui-monospace, SFMono-Regular, monospace';
-        ctx.fillText(`${m.label} ${Math.round(m.hz)}`, Math.min(mx + 3, width - 46), 30);
+        ctx.fillText(`${m.label} ${Math.round(m.hz)}`, Math.min(mx + 3, width - 48), 32);
       }
 
       ctx.restore();
@@ -203,12 +213,12 @@ export function VisualizerCanvas({
   }, [tts]);
 
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-950/90 overflow-hidden shadow-inner">
+    <Card size="sm" variant="outline">
       <canvas
         ref={canvasRef}
-        className="w-full h-36 block"
+        className="studio-canvas"
         aria-label="リアルタイム音声波形および周波数スペクトラム"
       />
-    </div>
+    </Card>
   );
 }

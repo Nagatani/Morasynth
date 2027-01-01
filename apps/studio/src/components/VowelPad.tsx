@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Vowel } from 'morasynth';
-import { Lock, Unlock, Volume2 } from 'lucide-react';
+import { Card, Icon, Switch, Text, Volume2Icon } from '../letforge';
 
 interface VowelPadProps {
   activeVowel: Vowel | null;
@@ -38,42 +38,38 @@ export function VowelPad({
   };
 
   return (
-    <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2">
-          <Volume2 className="w-4 h-4 text-cyan-400" />
-          <h2 className="text-sm font-semibold text-slate-200">
-            母音テスト発声パッド
-          </h2>
-          <span className="text-xs text-slate-400 hidden sm:inline">
-            押している間（またはホールド中）スライダーでリアルタイム調音
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            const next = !holdMode;
-            setHoldMode(next);
-            if (!next && activeVowel) onStopVowel();
+    <Card
+      title={
+        <span className="studio-row">
+          <Icon of={Volume2Icon} />
+          <span>母音テスト発声パッド</span>
+        </span>
+      }
+      description="押している間（またはホールド中）スライダーでリアルタイム調音"
+      action={
+        <Switch
+          size="sm"
+          label="ホールド"
+          checked={holdMode}
+          onCheckedChange={(checked) => {
+            setHoldMode(checked);
+            if (!checked && activeVowel) onStopVowel();
           }}
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border transition cursor-pointer ${
-            holdMode
-              ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
-              : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-750'
-          }`}
-        >
-          {holdMode ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-          ホールド {holdMode ? 'ON' : 'OFF'}
-        </button>
-      </div>
-
-      <div className="grid grid-cols-5 gap-2.5">
+        />
+      }
+      headingLevel={2}
+      size="md"
+    >
+      <div className="studio-pad-grid">
         {VOWEL_BUTTONS.map(({ vowel, kana, romaji }) => {
           const isPressed = activeVowel === vowel;
           return (
             <button
               key={vowel}
               type="button"
+              className="studio-pad-btn"
+              data-pressed={isPressed}
+              aria-pressed={isPressed}
               onPointerDown={(e) => {
                 e.currentTarget.setPointerCapture?.(e.pointerId);
                 handlePress(vowel);
@@ -92,19 +88,17 @@ export function VowelPad({
                   handleRelease();
                 }
               }}
-              aria-pressed={isPressed}
-              className={`flex flex-col items-center justify-center py-3 rounded-lg border select-none transition cursor-pointer ${
-                isPressed
-                  ? 'bg-cyan-500/25 border-cyan-400 text-cyan-100 shadow-[0_0_16px_rgba(34,211,238,0.35)] scale-[0.98]'
-                  : 'bg-slate-800/80 border-slate-700/80 text-slate-200 hover:border-cyan-500/50 hover:bg-slate-800'
-              }`}
             >
-              <span className="text-xl font-bold leading-none">{kana}</span>
-              <span className="text-[11px] font-mono text-slate-400 mt-1">{romaji}</span>
+              <Text as="span" size="xl" weight="bold">
+                {kana}
+              </Text>
+              <Text as="span" size="xs" font="mono" tone={isPressed ? undefined : 'muted'}>
+                {romaji}
+              </Text>
             </button>
           );
         })}
       </div>
-    </section>
+    </Card>
   );
 }

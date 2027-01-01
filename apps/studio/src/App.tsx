@@ -11,14 +11,25 @@ import {
   type VowelFormantMap,
 } from 'morasynth';
 import {
-  Play,
-  Square,
-  Repeat,
-  Download,
-  AudioWaveform,
-  Database,
-  Sparkles,
-} from 'lucide-react';
+  Badge,
+  Button,
+  Card,
+  DatabaseIcon,
+  DownloadIcon,
+  Heading,
+  Icon,
+  MusicIcon,
+  PlayIcon,
+  ProgressBar,
+  RepeatIcon,
+  SparklesIcon,
+  StopIcon,
+  Switch,
+  Text,
+  Textarea,
+  useLetforge,
+  useToast,
+} from './letforge';
 import { VisualizerCanvas } from './components/VisualizerCanvas';
 import { AccentEditor } from './components/AccentEditor';
 import { VoicePanel } from './components/VoicePanel';
@@ -67,6 +78,8 @@ function loadSavedState(): {
 
 export function App() {
   const initial = useRef(loadSavedState()).current;
+  const { mode, update: updateTheme } = useLetforge();
+  const { toast } = useToast();
 
   const [text, setText] = useState(SAMPLE_SENTENCES[2]);
   const [params, setParams] = useState<VoiceParams>(initial.params);
@@ -87,7 +100,7 @@ export function App() {
   const planRef = useRef(plan);
   planRef.current = plan;
 
-  // Create Morasynth instance once using ONLY the public 'morasynth' API
+  // Create Morasynth instance using ONLY the public 'morasynth' API
   const ttsRef = useRef<Morasynth | null>(null);
   if (!ttsRef.current) {
     ttsRef.current = new Morasynth({
@@ -98,7 +111,6 @@ export function App() {
   }
   const tts = ttsRef.current;
 
-  // Load IPADIC dictionary & subscribe to Morasynth events
   useEffect(() => {
     const offState = tts.on('statechange', (status) => {
       setDictState(status.dictState);
@@ -137,7 +149,6 @@ export function App() {
     };
   }, [tts]);
 
-  // Clean up audio resources on page unload / unmount
   useEffect(() => {
     return () => {
       tts.stop();
@@ -145,7 +156,6 @@ export function App() {
     };
   }, [tts]);
 
-  // Persist voice settings to localStorage
   useEffect(() => {
     try {
       localStorage.setItem(
@@ -157,7 +167,6 @@ export function App() {
     }
   }, [params, activePresetId, vowelFormants]);
 
-  // Re-analyze when text or dictionary readiness changes
   useEffect(() => {
     if (!text.trim()) {
       setPlan(null);
@@ -259,6 +268,9 @@ export function App() {
       a.download = 'morasynth-output.wav';
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast({ variant: 'success', title: 'WAVファイルを書き出しました' });
+    } catch {
+      toast({ variant: 'danger', title: 'WAV書き出しに失敗しました' });
     } finally {
       setExportingWav(false);
     }
@@ -274,7 +286,6 @@ export function App() {
     tts.stopContinuousVowel();
   };
 
-  // Highlight vowel currently being spoken or pressed on pad for F1-F3 markers
   const speakingVowel: Vowel | null =
     activePadVowel ??
     (activeMora && plan
@@ -285,64 +296,59 @@ export function App() {
       : null);
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
-      {/* Header */}
-      <header className="border-b border-slate-800/80 bg-slate-950/90 backdrop-blur sticky top-0 z-20">
-        <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/20">
-              <AudioWaveform className="w-5 h-5 text-white" />
-            </div>
+    <div className="studio-shell">
+      <header className="studio-header">
+        <div className="studio-header-inner">
+          <div className="studio-brand">
+            <span className="studio-brand-mark" aria-hidden="true">
+              <Icon of={MusicIcon} size={18} />
+            </span>
             <div>
-              <h1 className="text-base font-bold tracking-tight text-white leading-tight">
+              <Heading level={1} size="lg">
                 Morasynth Studio
-              </h1>
-              <p className="text-[11px] text-slate-400">
+              </Heading>
+              <Text size="xs" tone="muted">
                 Web Audio API Formant Synthesis Japanese TTS
-              </p>
+              </Text>
             </div>
           </div>
 
-          {/* Dictionary Load Status Indicator */}
-          <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-full border border-slate-800 bg-slate-900/90 text-xs">
-            <Database
-              className={`w-3.5 h-3.5 ${
-                dictState === 'ready'
-                  ? 'text-emerald-400'
-                  : dictState === 'error'
-                    ? 'text-amber-400'
-                    : 'text-cyan-400 animate-pulse'
-              }`}
-            />
+          <div className="studio-header-tools">
             {dictState === 'ready' && (
-              <span className="text-emerald-300 font-medium">IPADIC 辞書ロード完了</span>
+              <Badge variant="success" dot>
+                <Icon of={DatabaseIcon} size={13} />
+                IPADIC 辞書ロード完了
+              </Badge>
             )}
             {dictState === 'loading' && (
-              <div className="flex items-center gap-2">
-                <span className="text-cyan-200">辞書ロード中 {dictProgress}%</span>
-                <div className="w-20 h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                  <div
-                    className="h-full bg-cyan-400 transition-all duration-150"
-                    style={{ width: `${dictProgress}%` }}
-                  />
-                </div>
+              <div className="studio-dict-progress">
+                <ProgressBar
+                  size="sm"
+                  label="IPADIC ロード中"
+                  value={dictProgress}
+                  showValue
+                />
               </div>
             )}
             {dictState === 'error' && (
-              <span className="text-amber-300">辞書未ロード（かなフォールバック動作可）</span>
+              <Badge variant="warning" dot>
+                辞書未ロード（かなフォールバック）
+              </Badge>
             )}
-            {dictState === 'idle' && (
-              <span className="text-slate-400">かなモード</span>
-            )}
+            {dictState === 'idle' && <Badge variant="neutral">かなモード</Badge>}
+
+            <Switch
+              size="sm"
+              label="ダーク"
+              checked={mode === 'dark'}
+              onCheckedChange={(checked) => updateTheme({ mode: checked ? 'dark' : 'light' })}
+            />
           </div>
         </div>
       </header>
 
-      {/* Main Studio Grid */}
-      <main className="max-w-7xl w-full mx-auto px-4 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 flex-1">
-        {/* Left / Center Column (8 cols) */}
-        <div className="lg:col-span-8 flex flex-col gap-4">
-          {/* Real-time Oscilloscope + Spectrum Visualizer */}
+      <main className="studio-main">
+        <div className="studio-column">
           <VisualizerCanvas
             tts={tts}
             activeVowel={speakingVowel}
@@ -351,102 +357,82 @@ export function App() {
             isActive={isPlaying || activePadVowel !== null}
           />
 
-          {/* Text Input & Transport Controls */}
-          <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 flex flex-col gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label htmlFor="tts-input" className="text-sm font-semibold text-slate-200">
-                テキスト入力
-              </label>
-              <div className="flex items-center gap-1.5 text-xs text-slate-400">
-                <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
-                <span>サンプル例文:</span>
+          <Card title="テキスト入力" headingLevel={2}>
+            <div className="studio-stack">
+              <div className="studio-row">
+                <Icon of={SparklesIcon} size={14} />
+                <Text as="span" size="xs" tone="muted">
+                  サンプル例文
+                </Text>
               </div>
-            </div>
+              <div className="studio-sample-list">
+                {SAMPLE_SENTENCES.map((sample) => (
+                  <Button
+                    key={sample}
+                    size="sm"
+                    variant={text === sample ? 'secondary' : 'outline'}
+                    onClick={() => setText(sample)}
+                  >
+                    {sample}
+                  </Button>
+                ))}
+              </div>
 
-            {/* Sample Sentence Pills */}
-            <div className="flex flex-wrap gap-1.5">
-              {SAMPLE_SENTENCES.map((sample) => (
-                <button
-                  key={sample}
-                  type="button"
-                  onClick={() => setText(sample)}
-                  className={`px-2.5 py-1 rounded-full text-xs border transition cursor-pointer ${
-                    text === sample
-                      ? 'bg-cyan-500/20 border-cyan-400/70 text-cyan-100'
-                      : 'bg-slate-950/70 border-slate-800 text-slate-300 hover:border-slate-600'
-                  }`}
-                >
-                  {sample}
-                </button>
-              ))}
-            </div>
+              <Textarea
+                label="読み上げテキスト"
+                minRows={3}
+                value={text}
+                onValueChange={setText}
+                placeholder="日本語テキストを入力してください（漢字・数字・英単語・ひらがな対応）"
+              />
 
-            <textarea
-              id="tts-input"
-              rows={3}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder="日本語テキストを入力してください（漢字・数字・英単語・ひらがな対応）"
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3.5 py-2.5 text-base text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400 resize-y"
-            />
+              <div className="studio-row-between">
+                <div className="studio-row">
+                  <Button
+                    variant="primary"
+                    leadingIcon={<Icon of={PlayIcon} />}
+                    disabled={!text.trim()}
+                    onClick={handlePlay}
+                  >
+                    再生
+                  </Button>
+                  <Button
+                    variant="outline"
+                    leadingIcon={<Icon of={StopIcon} />}
+                    disabled={!isPlaying}
+                    onClick={handleStop}
+                  >
+                    停止
+                  </Button>
+                  <Button
+                    variant={loopEnabled ? 'secondary' : 'ghost'}
+                    leadingIcon={<Icon of={RepeatIcon} />}
+                    aria-pressed={loopEnabled}
+                    onClick={() => setLoopEnabled((v) => !v)}
+                  >
+                    ループ {loopEnabled ? 'ON' : 'OFF'}
+                  </Button>
+                </div>
 
-            {/* Transport Buttons */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handlePlay}
+                <Button
+                  variant="outline"
+                  loading={exportingWav}
+                  leadingIcon={<Icon of={DownloadIcon} />}
                   disabled={!text.trim()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 disabled:opacity-40 text-slate-950 font-semibold text-sm shadow-md shadow-cyan-500/20 transition cursor-pointer"
+                  onClick={handleDownloadWav}
                 >
-                  <Play className="w-4 h-4 fill-current" />
-                  再生
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleStop}
-                  disabled={!isPlaying}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-slate-200 text-sm font-medium transition cursor-pointer"
-                >
-                  <Square className="w-3.5 h-3.5 fill-current" />
-                  停止
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setLoopEnabled((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-sm font-medium transition cursor-pointer ${
-                    loopEnabled
-                      ? 'bg-indigo-500/25 border-indigo-400/70 text-indigo-200'
-                      : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:bg-slate-800'
-                  }`}
-                >
-                  <Repeat className="w-4 h-4" />
-                  ループ
-                </button>
+                  WAVダウンロード
+                </Button>
               </div>
-
-              <button
-                type="button"
-                onClick={handleDownloadWav}
-                disabled={exportingWav || !text.trim()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-40 border border-emerald-500/50 text-emerald-200 text-sm font-medium transition cursor-pointer"
-              >
-                <Download className="w-4 h-4" />
-                {exportingWav ? 'WAV生成中...' : 'WAVダウンロード'}
-              </button>
             </div>
-          </section>
+          </Card>
 
-          {/* Interactive Reading & Accent Editor */}
           <AccentEditor
             plan={plan}
             activeMora={activeMora}
             onUpdatePlan={handleUpdatePlan}
           />
 
-          {/* Continuous Vowel Test Pad */}
           <VowelPad
             activeVowel={activePadVowel}
             onStartVowel={handleStartPadVowel}
@@ -454,19 +440,16 @@ export function App() {
           />
         </div>
 
-        {/* Right Column: Voice & Formant Controls (4 cols) */}
-        <div className="lg:col-span-4">
-          <VoicePanel
-            params={params}
-            activePresetId={activePresetId}
-            vowelFormants={vowelFormants}
-            onChangeParam={handleParamChange}
-            onSelectPreset={handleSelectPreset}
-            onChangeVowelFormant={handleChangeVowelFormant}
-            onResetVowelFormants={handleResetVowelFormants}
-            onImportConfig={handleImportConfig}
-          />
-        </div>
+        <VoicePanel
+          params={params}
+          activePresetId={activePresetId}
+          vowelFormants={vowelFormants}
+          onChangeParam={handleParamChange}
+          onSelectPreset={handleSelectPreset}
+          onChangeVowelFormant={handleChangeVowelFormant}
+          onResetVowelFormants={handleResetVowelFormants}
+          onImportConfig={handleImportConfig}
+        />
       </main>
     </div>
   );
