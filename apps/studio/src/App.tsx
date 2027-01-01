@@ -430,6 +430,7 @@ export function App() {
                     key={sample}
                     size="sm"
                     variant={text === sample ? 'secondary' : 'outline'}
+                    className="studio-sample-btn"
                     onClick={() => setText(sample)}
                   >
                     {sample}

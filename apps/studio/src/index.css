@@ -1,11 +1,24 @@
 /* Morasynth Studio layout & custom studio widgets styled strictly with Letforge --tl-* tokens */
 
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
 .studio-shell {
   min-height: 100dvh;
+  width: 100%;
+  overflow-x: clip;
   display: flex;
   flex-direction: column;
   background: var(--tl-bg);
   color: var(--tl-text);
+}
+
+/* Workaround until Letforge Card.module.css adds flex-wrap: wrap on .header */
+.studio-shell section > header {
+  flex-wrap: wrap;
 }
 
 .studio-header {
@@ -120,6 +133,15 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--tl-space-1);
+  max-width: 100%;
+}
+
+.studio-sample-btn {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+  height: auto;
+  padding-block: 0.35rem;
 }
 
 /* Accent Phrase Editor */
@@ -128,12 +150,15 @@
   flex-wrap: wrap;
   align-items: stretch;
   gap: var(--tl-space-3);
+  max-width: 100%;
 }
 
 .studio-phrase-wrap {
   display: flex;
   align-items: center;
   gap: var(--tl-space-2);
+  max-width: 100%;
+  min-width: 0;
 }
 
 .studio-phrase-card {
@@ -144,11 +169,13 @@
   display: flex;
   flex-direction: column;
   gap: var(--tl-space-2);
-  min-width: 112px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .studio-phrase-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--tl-space-2);
@@ -160,6 +187,8 @@
   display: flex;
   align-items: flex-end;
   gap: var(--tl-space-1);
+  overflow-x: auto;
+  max-width: 100%;
 }
 
 .studio-mora-col {
@@ -289,6 +318,21 @@
 .studio-pad-btn:focus-visible {
   outline: var(--tl-focus-width) solid var(--tl-focus);
   outline-offset: 2px;
+}
+
+@media (max-width: 480px) {
+  .studio-main {
+    padding: var(--tl-space-3) var(--tl-space-3);
+  }
+
+  .studio-header-inner,
+  .studio-footer-inner {
+    padding: var(--tl-space-3) var(--tl-space-3);
+  }
+
+  .studio-pad-btn {
+    padding: var(--tl-space-2) var(--tl-space-1);
+  }
 }
 
 /* Voice Presets Grid */
