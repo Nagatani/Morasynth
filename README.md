@@ -7,6 +7,7 @@
 
 - **Morasynth Studio:** https://nagatani.github.io/Morasynth/
   （`main` ブランチへの push 時に `.github/workflows/deploy-pages.yml` で IPADIC 辞書込みで自動ビルド・デプロイされます）
+- **技術解説・DSP理論ドキュメント:** [docs/ARCHITECTURE_AND_DSP.md](docs/ARCHITECTURE_AND_DSP.md)
 
 ## リポジトリ構成
 
