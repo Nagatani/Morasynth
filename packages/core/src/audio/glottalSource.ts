@@ -18,16 +18,19 @@ export function createGlottalWave(
   const imag = new Float32Array(harmonics + 1);
 
   const tilt = Math.max(0, Math.min(1, spectralTilt));
-  // Combined glottal flow (-12 dB/oct) + lip radiation (+6 dB/oct) yields ~ -6 dB/oct
-  // Exponent ranges from 1.35 (warm/dark) to 0.65 (bright/clear), preserving strong F1-F3 energy
-  const rolloffExp = 1.35 - tilt * 0.7;
+  // Smooth Rosenberg/LF glottal derivative + lip radiation:
+  // Gentle power-law rolloff plus exponential high-harmonic taper eliminates sawtooth buzz
+  const rolloffExp = 1.45 - tilt * 0.65;
+  const highTaper = 16 + tilt * 16;
 
   for (let k = 1; k <= harmonics; k++) {
-    // Rosenberg/LF-inspired spectral envelope with slight fundamental balancing
-    const fundBalance = k === 1 ? 0.78 : 1.0;
-    const amp = fundBalance * Math.pow(k, -rolloffExp) * (1 + 0.12 * Math.sin((k * Math.PI) / 5));
-    // Slight phase dispersion reduces peak crest factor without altering timbre
-    const phase = (k * 0.28) % (Math.PI * 2);
+    const fundBalance = k === 1 ? 0.85 : 1.0;
+    const amp =
+      fundBalance *
+      Math.pow(k, -rolloffExp) *
+      Math.exp(-(k - 1) / highTaper);
+    // Smooth linear phase progression keeps waveform natural and low-crest
+    const phase = (k * 0.18) % (Math.PI * 2);
     real[k] = amp * Math.cos(phase);
     imag[k] = -amp * Math.sin(phase);
   }
