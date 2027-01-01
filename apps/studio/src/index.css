@@ -123,6 +123,18 @@
   background: var(--tl-surface-sunken);
 }
 
+/* Dedicated Output Volume Bar */
+.studio-volume-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--tl-space-3);
+}
+
+.studio-volume-slider {
+  flex: 1;
+  min-width: 0;
+}
+
 /* Sample sentence chips */
 .studio-sample-list {
   display: flex;

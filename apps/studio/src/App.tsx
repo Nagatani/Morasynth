@@ -21,17 +21,21 @@ import {
   DownloadIcon,
   Heading,
   Icon,
+  IconButton,
   Link,
   MusicIcon,
   PlayIcon,
   ProgressBar,
   RepeatIcon,
   Select,
+  Slider,
   SparklesIcon,
   StopIcon,
   Switch,
   Text,
   Textarea,
+  Volume2Icon,
+  VolumeXIcon,
   useLetforge,
   useToast,
 } from './letforge';
@@ -142,6 +146,8 @@ export function App() {
 
   const [text, setText] = useState(SAMPLE_SENTENCES[2]);
   const [params, setParams] = useState<VoiceParams>(initial.params);
+  const [outputVolume, setOutputVolume] = useState<number>(initial.params.volume);
+  const [isMuted, setIsMuted] = useState<boolean>(false);
   const [activePresetId, setActivePresetId] = useState<VoicePresetId | 'custom'>(initial.presetId);
   const [vowelFormants, setVowelFormants] = useState<VowelFormantMap>(initial.vowelFormants);
   const [synthesisMode, setSynthesisMode] = useState<SynthesisMode>(initial.synthesisMode);
@@ -255,12 +261,14 @@ export function App() {
   const handleSelectPreset = useCallback(
     (id: VoicePresetId) => {
       const preset = VOICE_PRESETS[id];
+      const effectiveVol = isMuted ? 0 : outputVolume;
+      const nextParams = { ...preset.params, volume: effectiveVol };
       setActivePresetId(id);
-      setParams({ ...preset.params });
-      tts.setVoiceParams(preset);
-      setPlan((prev) => (prev ? tts.recomputeProsody(prev, preset.params) : prev));
+      setParams(nextParams);
+      tts.setVoiceParams(nextParams);
+      setPlan((prev) => (prev ? tts.recomputeProsody(prev, nextParams) : prev));
     },
-    [tts]
+    [tts, isMuted, outputVolume]
   );
 
   const handleChangeVowelFormant = useCallback(
@@ -282,10 +290,35 @@ export function App() {
     setVowelFormants(structuredClone(DEFAULT_VOWEL_FORMANTS));
   }, [tts]);
 
+  const handleChangeOutputVolume = useCallback(
+    (vol: number) => {
+      const clamped = Math.max(0, Math.min(1, vol));
+      setOutputVolume(clamped);
+      if (clamped > 0 && isMuted) setIsMuted(false);
+      setParams((prev) => {
+        const next = { ...prev, volume: clamped };
+        tts.updateVoiceParams({ volume: clamped });
+        return next;
+      });
+    },
+    [tts, isMuted]
+  );
+
+  const handleToggleMute = useCallback(() => {
+    setIsMuted((prevMuted) => {
+      const nextMuted = !prevMuted;
+      const appliedVol = nextMuted ? 0 : outputVolume;
+      setParams((prev) => ({ ...prev, volume: appliedVol }));
+      tts.updateVoiceParams({ volume: appliedVol });
+      return nextMuted;
+    });
+  }, [tts, outputVolume]);
+
   const handleImportConfig = useCallback(
     (importedParams: Partial<VoiceParams>, importedVowels?: Partial<VowelFormantMap>) => {
+      const effectiveVol = isMuted ? 0 : outputVolume;
       setActivePresetId('custom');
-      tts.setVoiceParams(importedParams);
+      tts.setVoiceParams({ ...importedParams, volume: effectiveVol });
       setParams(tts.getVoiceParams());
       if (importedVowels) {
         tts.setVowelFormants(importedVowels);
@@ -293,7 +326,7 @@ export function App() {
       }
       setPlan((prev) => (prev ? tts.recomputeProsody(prev) : prev));
     },
-    [tts]
+    [tts, isMuted, outputVolume]
   );
 
   const handleUpdatePlan = useCallback(
@@ -459,6 +492,32 @@ export function App() {
             vowelFormants={vowelFormants}
             isActive={isPlaying || activePadVowel !== null}
           />
+
+          <Card size="sm" variant="outline">
+            <div className="studio-volume-bar">
+              <IconButton
+                size="sm"
+                variant="outline"
+                pressed={isMuted}
+                label={isMuted ? 'ミュート解除' : 'ミュート'}
+                icon={<Icon of={isMuted ? VolumeXIcon : Volume2Icon} />}
+                onClick={handleToggleMute}
+              />
+              <div className="studio-volume-slider">
+                <Slider
+                  size="sm"
+                  label="出力音量（プリセット切替時も維持）"
+                  value={isMuted ? 0 : outputVolume}
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  resetValue={0.85}
+                  formatValue={(v) => (isMuted ? 'ミュート' : `${Math.round(v * 100)}%`)}
+                  onValueChange={handleChangeOutputVolume}
+                />
+              </div>
+            </div>
+          </Card>
 
           <Card
             title="テキスト入力"

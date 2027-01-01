@@ -148,17 +148,6 @@ export function VoicePanel({
         formatValue={(v) => `${v.toFixed(2)}x`}
         onValueChange={(v) => onChangeParam('pauseScale', v)}
       />
-      <Slider
-        size="sm"
-        label="マスター音量"
-        value={params.volume}
-        min={0}
-        max={1}
-        step={0.01}
-        resetValue={0.85}
-        formatValue={(v) => `${Math.round(v * 100)}%`}
-        onValueChange={(v) => onChangeParam('volume', v)}
-      />
     </div>
   );
 
