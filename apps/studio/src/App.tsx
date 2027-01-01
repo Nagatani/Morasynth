@@ -4,6 +4,7 @@ import {
   VOICE_PRESETS,
   DEFAULT_VOWEL_FORMANTS,
   type DictState,
+  type SynthesisMode,
   type UtterancePlan,
   type VoiceParams,
   type VoicePresetId,
@@ -50,6 +51,7 @@ function loadSavedState(): {
   params: VoiceParams;
   presetId: VoicePresetId | 'custom';
   vowelFormants: VowelFormantMap;
+  synthesisMode: SynthesisMode;
 } {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -58,6 +60,7 @@ function loadSavedState(): {
       return {
         params: { ...VOICE_PRESETS.female.params, ...(parsed.params ?? {}) },
         presetId: parsed.presetId ?? 'custom',
+        synthesisMode: parsed.synthesisMode === 'articulatory' ? 'articulatory' : 'formant',
         vowelFormants: {
           a: { ...DEFAULT_VOWEL_FORMANTS.a, ...(parsed.vowelFormants?.a ?? {}) },
           i: { ...DEFAULT_VOWEL_FORMANTS.i, ...(parsed.vowelFormants?.i ?? {}) },
@@ -73,6 +76,7 @@ function loadSavedState(): {
   return {
     params: { ...VOICE_PRESETS.female.params },
     presetId: 'female',
+    synthesisMode: 'formant',
     vowelFormants: structuredClone(DEFAULT_VOWEL_FORMANTS),
   };
 }
@@ -86,6 +90,7 @@ export function App() {
   const [params, setParams] = useState<VoiceParams>(initial.params);
   const [activePresetId, setActivePresetId] = useState<VoicePresetId | 'custom'>(initial.presetId);
   const [vowelFormants, setVowelFormants] = useState<VowelFormantMap>(initial.vowelFormants);
+  const [synthesisMode, setSynthesisMode] = useState<SynthesisMode>(initial.synthesisMode);
 
   const [dictState, setDictState] = useState<DictState>('loading');
   const [dictProgress, setDictProgress] = useState(0);
@@ -109,6 +114,7 @@ export function App() {
       dictPath: `${import.meta.env.BASE_URL}dict/`,
       voice: initial.params,
       vowelFormants: initial.vowelFormants,
+      synthesisMode: initial.synthesisMode,
     });
   }
   const tts = ttsRef.current;
@@ -162,12 +168,12 @@ export function App() {
     try {
       localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify({ params, presetId: activePresetId, vowelFormants })
+        JSON.stringify({ params, presetId: activePresetId, vowelFormants, synthesisMode })
       );
     } catch {
       // Ignore quota errors
     }
-  }, [params, activePresetId, vowelFormants]);
+  }, [params, activePresetId, vowelFormants, synthesisMode]);
 
   useEffect(() => {
     if (!text.trim()) {
@@ -243,6 +249,21 @@ export function App() {
       });
     },
     [tts]
+  );
+
+  const handleToggleArticulatory = useCallback(
+    (enabled: boolean) => {
+      const next: SynthesisMode = enabled ? 'articulatory' : 'formant';
+      setSynthesisMode(next);
+      tts.setSynthesisMode(next);
+      toast({
+        variant: 'neutral',
+        title: enabled
+          ? '調音合成（AudioWorklet 声道物理モデル）を ON にしました'
+          : 'フォルマント合成（標準）に切り替えました',
+      });
+    },
+    [tts, toast]
   );
 
   const handlePlay = async () => {
@@ -376,7 +397,25 @@ export function App() {
             isActive={isPlaying || activePadVowel !== null}
           />
 
-          <Card title="テキスト入力" headingLevel={2}>
+          <Card
+            title="テキスト入力"
+            action={
+              <div className="studio-row">
+                <Badge variant={synthesisMode === 'articulatory' ? 'info' : 'neutral'} size="sm">
+                  {synthesisMode === 'articulatory'
+                    ? 'AudioWorklet 調音合成'
+                    : 'フォルマント合成'}
+                </Badge>
+                <Switch
+                  size="sm"
+                  label="調音合成 (AudioWorklet)"
+                  checked={synthesisMode === 'articulatory'}
+                  onCheckedChange={handleToggleArticulatory}
+                />
+              </div>
+            }
+            headingLevel={2}
+          >
             <div className="studio-stack">
               <div className="studio-row">
                 <Icon of={SparklesIcon} size={14} />
