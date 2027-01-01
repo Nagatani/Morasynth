@@ -10,6 +10,7 @@ import { encodePcmToWav } from './wavEncoder.js';
 import { scheduleUtterance, ContinuousVowelVoice } from './formantEngine.js';
 import { buildArticulatorySegments, KellyLochbaumSynth } from './articulatoryTract.js';
 import { AllPoleSynth, buildParadigmAFrames } from './allPoleEngine.js';
+import { HnmSynth } from './hnmEngine.js';
 import { buildParadigmBFrames } from './landmarkPlanner.js';
 import { buildParadigmCFrames } from './ddspController.js';
 import { buildParadigmDFrames } from './cvTemplates.js';
@@ -270,6 +271,24 @@ describe('Audio core modules', () => {
       expect(frames.length).toBeGreaterThan(50);
       const synth = new AllPoleSynth(44100);
       const pcm = synth.renderFrames(frames, DEFAULT_VOICE_PARAMS);
+      expect(pcm.length).toBeGreaterThan(20000);
+      let maxAbs = 0;
+      let sumSq = 0;
+      for (let i = 0; i < pcm.length; i++) {
+        expect(Number.isFinite(pcm[i])).toBe(true);
+        const a = Math.abs(pcm[i]);
+        if (a > maxAbs) maxAbs = a;
+        sumSq += pcm[i] * pcm[i];
+      }
+      expect(maxAbs).toBeLessThanOrEqual(1.0);
+      expect(Math.sqrt(sumSq / pcm.length)).toBeGreaterThan(0.03);
+    }
+
+    // Verify Phase 4 HNM zero-aliasing harmonic + noise vocoder at both 44.1 kHz and 48 kHz
+    const hnmFrames = buildParadigmBFrames(plan, DEFAULT_VOICE_PARAMS, DEFAULT_VOWEL_FORMANTS);
+    for (const sr of [44100, 48000]) {
+      const hnm = new HnmSynth(sr);
+      const pcm = hnm.renderFrames(hnmFrames, DEFAULT_VOICE_PARAMS);
       expect(pcm.length).toBeGreaterThan(20000);
       let maxAbs = 0;
       let sumSq = 0;

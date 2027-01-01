@@ -50,6 +50,12 @@ import {
   scheduleAllPoleFrames,
   type AllPoleFrame,
 } from './audio/allPoleEngine.js';
+import {
+  ContinuousHnmVoice,
+  HnmSynth,
+  packFramesToFloat32,
+  scheduleHnmFrames,
+} from './audio/hnmEngine.js';
 import { buildParadigmBFrames } from './audio/landmarkPlanner.js';
 import { buildParadigmCFrames } from './audio/ddspController.js';
 import { buildParadigmDFrames } from './audio/cvTemplates.js';
@@ -80,6 +86,8 @@ export {
   KellyLochbaumSynth,
   buildArticulatorySegments,
   AllPoleSynth,
+  HnmSynth,
+  packFramesToFloat32,
   buildParadigmAFrames,
   buildParadigmBFrames,
   buildParadigmCFrames,
@@ -131,6 +139,7 @@ export class MorasynthSynth {
     | ContinuousVowelVoice
     | ContinuousArticulatoryVoice
     | ContinuousAllPoleVoice
+    | ContinuousHnmVoice
     | null = null;
   private activeContinuousVowel: Vowel | null = null;
   private disposed = false;
@@ -306,7 +315,8 @@ export class MorasynthSynth {
     if (this.continuousVoice) {
       if (
         this.continuousVoice instanceof ContinuousVowelVoice ||
-        this.continuousVoice instanceof ContinuousAllPoleVoice
+        this.continuousVoice instanceof ContinuousAllPoleVoice ||
+        this.continuousVoice instanceof ContinuousHnmVoice
       ) {
         this.continuousVoice.updateParams(this.voiceParams, this.vowelFormants);
       } else {
@@ -483,7 +493,20 @@ export class MorasynthSynth {
         let scheduled: ScheduledPlayback;
         let startTime = ctx.currentTime + 0.02;
 
-        if (this.synthesisMode === 'articulatory' && isAudioWorkletSupported(ctx)) {
+        if (this.synthesisMode === 'hnm' && isAudioWorkletSupported(ctx)) {
+          const frames = buildParadigmBFrames(plan, params, this.vowelFormants);
+          scheduled = await scheduleHnmFrames(
+            ctx,
+            this.masterGain!,
+            frames,
+            params
+          );
+          if (this.activeResolve !== resolveFinished) {
+            scheduled.stop();
+            return;
+          }
+          startTime = scheduled.startTime;
+        } else if (this.synthesisMode === 'articulatory' && isAudioWorkletSupported(ctx)) {
           scheduled = await scheduleArticulatoryUtterance(
             ctx,
             this.masterGain!,
@@ -634,7 +657,8 @@ export class MorasynthSynth {
     if (this.continuousVoice) {
       if (
         this.continuousVoice instanceof ContinuousVowelVoice ||
-        this.continuousVoice instanceof ContinuousAllPoleVoice
+        this.continuousVoice instanceof ContinuousAllPoleVoice ||
+        this.continuousVoice instanceof ContinuousHnmVoice
       ) {
         this.continuousVoice.updateParams(params, this.vowelFormants);
       } else {
@@ -644,7 +668,15 @@ export class MorasynthSynth {
       return;
     }
 
-    if (this.synthesisMode === 'articulatory' && isAudioWorkletSupported(ctx)) {
+    if (this.synthesisMode === 'hnm' && isAudioWorkletSupported(ctx)) {
+      this.continuousVoice = new ContinuousHnmVoice(
+        ctx,
+        this.masterGain!,
+        vowel,
+        params,
+        this.vowelFormants
+      );
+    } else if (this.synthesisMode === 'articulatory' && isAudioWorkletSupported(ctx)) {
       this.continuousVoice = new ContinuousArticulatoryVoice(
         ctx,
         this.masterGain!,
@@ -692,6 +724,13 @@ export class MorasynthSynth {
     const plan = this.resolveInputToPlan(input, params);
     const speed = Math.max(0.5, Math.min(2.0, params.speed));
     const sampleRate = this.audioCtx?.sampleRate ?? 44100;
+
+    if (this.synthesisMode === 'hnm') {
+      const frames = buildParadigmBFrames(plan, params, this.vowelFormants);
+      const synth = new HnmSynth(sampleRate);
+      const pcm = synth.renderFrames(frames, params);
+      return renderPcmThroughPostChain(pcm, sampleRate);
+    }
 
     if (this.synthesisMode === 'articulatory') {
       const { segments, totalDurationSec } = buildArticulatorySegments(plan, speed);

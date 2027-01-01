@@ -13,6 +13,7 @@ import {
   DEFAULT_VOICE_PARAMS,
   DEFAULT_VOWEL_FORMANTS,
   AllPoleSynth,
+  HnmSynth,
   buildParadigmAFrames,
   buildParadigmBFrames,
   buildParadigmCFrames,
@@ -78,6 +79,10 @@ function computeBandPower(samples, fLow, fHigh) {
 
 function renderEngine(mode, text) {
   const plan = tts.analyze(text);
+  if (mode === 'hnm') {
+    const frames = buildParadigmBFrames(plan, DEFAULT_VOICE_PARAMS, DEFAULT_VOWEL_FORMANTS);
+    return new HnmSynth(SR).renderFrames(frames, DEFAULT_VOICE_PARAMS);
+  }
   if (mode === 'articulatory') {
     const { segments, totalDurationSec } = buildArticulatorySegments(plan, DEFAULT_VOICE_PARAMS.speed);
     return new KellyLochbaumSynth(SR).renderSegments(segments, totalDurationSec, DEFAULT_VOICE_PARAMS);
@@ -93,7 +98,8 @@ function renderEngine(mode, text) {
 }
 
 const modes = [
-  { id: 'allpole', label: 'A: All-Pole + Pitch-Sync Noise' },
+  { id: 'hnm', label: 'HNM: Band-Limited Harmonics + BAP' },
+  { id: 'allpole', label: 'A: All-Pole + LF + 3-Band Noise' },
   { id: 'landmark', label: 'B: Vowel Continuum + Landmarks' },
   { id: 'ddsp', label: 'C: Neural DDSP Controller' },
   { id: 'template', label: 'D: Phonetic CV Templates' },

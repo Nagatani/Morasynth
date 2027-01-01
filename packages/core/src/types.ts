@@ -1,6 +1,7 @@
 export type Vowel = 'a' | 'i' | 'u' | 'e' | 'o';
 
 export type SynthesisMode =
+  | 'hnm'
   | 'formant'
   | 'articulatory'
   | 'allpole'

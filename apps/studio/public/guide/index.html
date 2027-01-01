@@ -348,8 +348,9 @@
         <div class="row">
           <label for="mode" style="font-size: 0.82rem; color: var(--muted);">合成エンジン:</label>
           <select id="mode">
-            <option value="landmark" selected>B: 母音基底＋音響ランドマーク (AudioWorklet)</option>
-            <option value="allpole">A: 真の全極共振器＋ピッチ同期ノイズ</option>
+            <option value="hnm" selected>HNM: 帯域制限倍音加算＋BAP (AudioWorklet・推奨)</option>
+            <option value="landmark">B: 母音基底＋音響ランドマーク (AudioWorklet)</option>
+            <option value="allpole">A: 真の全極共振器＋LF声門音源＋3帯域ノイズ</option>
             <option value="ddsp">C: 軽量ニューラル軌道制御 (DDSP)</option>
             <option value="template">D: 実測音声学 CV テンプレート</option>
             <option value="articulatory">調音合成 (Kelly-Lochbaum 声道管)</option>
@@ -385,7 +386,7 @@
 const tts = new Morasynth({
   dictPath: '/dict/',             // IPADIC 辞書の配置URL（省略時はかなフォールバック）
   voice: VOICE_PRESETS.female,    // 初期声質（7種プリセットまたは Partial&lt;VoiceParams&gt;）
-  synthesisMode: 'landmark',      // 'landmark' | 'allpole' | 'ddsp' | 'template' | 'articulatory' | 'formant'
+  synthesisMode: 'hnm',           // 'hnm' | 'landmark' | 'allpole' | 'ddsp' | 'template' | 'articulatory' | 'formant'
 });
 
 await tts.ready((progress) =&gt; console.log(`Loading dict: ${progress}%`));

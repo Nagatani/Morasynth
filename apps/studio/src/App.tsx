@@ -58,9 +58,14 @@ const SYNTHESIS_MODE_OPTIONS: Array<{
   description: string;
 }> = [
   {
+    value: 'hnm',
+    label: 'HNM: 帯域制限倍音加算＋マルチバンド非周期ノイズ（推奨）',
+    description: 'エイリアシングゼロの48倍音加算＋WORLD式BAP＋ステレオ初期反射',
+  },
+  {
     value: 'allpole',
-    label: 'A: 真の全極共振器＋ピッチ同期ノイズ',
-    description: 'AudioWorklet 5段全極カスケード＋声門開大同期ノイズ',
+    label: 'A: 真の全極共振器＋LF声門音源＋3帯域ノイズ',
+    description: '2×オーバーサンプリングLF声門波＋5段全極カスケード＋梨状陥凹ノッチ',
   },
   {
     value: 'landmark',
@@ -90,6 +95,7 @@ const SYNTHESIS_MODE_OPTIONS: Array<{
 ];
 
 const VALID_MODES = new Set<SynthesisMode>([
+  'hnm',
   'formant',
   'articulatory',
   'allpole',
@@ -111,7 +117,7 @@ function loadSavedState(): {
       return {
         params: { ...VOICE_PRESETS.female.params, ...(parsed.params ?? {}) },
         presetId: parsed.presetId ?? 'custom',
-        synthesisMode: VALID_MODES.has(parsed.synthesisMode) ? parsed.synthesisMode : 'landmark',
+        synthesisMode: VALID_MODES.has(parsed.synthesisMode) ? parsed.synthesisMode : 'hnm',
         vowelFormants: {
           a: { ...DEFAULT_VOWEL_FORMANTS.a, ...(parsed.vowelFormants?.a ?? {}) },
           i: { ...DEFAULT_VOWEL_FORMANTS.i, ...(parsed.vowelFormants?.i ?? {}) },
@@ -127,7 +133,7 @@ function loadSavedState(): {
   return {
     params: { ...VOICE_PRESETS.female.params },
     presetId: 'female',
-    synthesisMode: 'landmark',
+    synthesisMode: 'hnm',
     vowelFormants: structuredClone(DEFAULT_VOWEL_FORMANTS),
   };
 }
@@ -498,7 +504,7 @@ export function App() {
           >
             <div className="studio-stack">
               <Select
-                label="合成エンジン（6方式の聴き比べ）"
+                label="合成エンジン（7方式の聴き比べ）"
                 size="sm"
                 options={SYNTHESIS_MODE_OPTIONS}
                 value={synthesisMode}
