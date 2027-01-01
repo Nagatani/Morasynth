@@ -4,6 +4,7 @@
  */
 
 const noiseBufferCache = new WeakMap<BaseAudioContext, AudioBuffer>();
+const roomIrCache = new WeakMap<BaseAudioContext, AudioBuffer>();
 
 /**
  * Creates a PeriodicWave whose harmonic rolloff matches a natural glottal source.
@@ -59,5 +60,51 @@ export function getNoiseBuffer(ctx: BaseAudioContext): AudioBuffer {
   }
 
   noiseBufferCache.set(ctx, buffer);
+  return buffer;
+}
+
+/**
+ * Generates a deterministic 55ms small-studio early-reflection impulse response
+ * for subtle spatial realism without muddying articulation.
+ */
+export function getRoomImpulseBuffer(ctx: BaseAudioContext): AudioBuffer {
+  const cached = roomIrCache.get(ctx);
+  if (cached) return cached;
+
+  const sr = ctx.sampleRate;
+  const durationSec = 0.055;
+  const length = Math.max(1, Math.floor(sr * durationSec));
+  const buffer = ctx.createBuffer(1, length, sr);
+  const data = buffer.getChannelData(0);
+
+  // Early discrete reflections (in ms) + amplitudes
+  const taps: Array<[number, number]> = [
+    [4.2, 0.42],
+    [8.7, -0.34],
+    [13.5, 0.28],
+    [19.1, -0.22],
+    [26.8, 0.16],
+    [35.4, -0.11],
+  ];
+  for (const [ms, amp] of taps) {
+    const idx = Math.floor((ms / 1000) * sr);
+    if (idx >= 0 && idx < length) data[idx] += amp;
+  }
+
+  // Soft exponential diffuse tail (xorshift32 deterministic)
+  let state = 0x1a2b3c4d;
+  let lp = 0;
+  for (let i = 0; i < length; i++) {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    const white = ((state >>> 0) / 0xffffffff) * 2 - 1;
+    // Gentle low-pass on reflections (walls absorb highs)
+    lp += 0.35 * (white - lp);
+    const decay = Math.exp(-5.5 * (i / length));
+    data[i] += lp * decay * 0.14;
+  }
+
+  roomIrCache.set(ctx, buffer);
   return buffer;
 }

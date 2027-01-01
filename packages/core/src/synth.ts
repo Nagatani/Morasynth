@@ -1,5 +1,6 @@
 import type {
   DictState,
+  FormantEnhancements,
   FormantTarget,
   MorasynthEventListener,
   MorasynthEventMap,
@@ -27,6 +28,8 @@ import {
 } from './audio/presets.js';
 import {
   ContinuousVowelVoice,
+  DEFAULT_FORMANT_ENHANCEMENTS,
+  NO_FORMANT_ENHANCEMENTS,
   scheduleUtterance,
   type ScheduledPlayback,
 } from './audio/formantEngine.js';
@@ -56,6 +59,8 @@ export {
   DEFAULT_VOICE_PARAMS,
   DEFAULT_PHONEME_TABLE,
   DEFAULT_VOWEL_FORMANTS,
+  DEFAULT_FORMANT_ENHANCEMENTS,
+  NO_FORMANT_ENHANCEMENTS,
   VOWEL_TRACT_PROFILES,
   KellyLochbaumSynth,
   buildArticulatorySegments,
@@ -94,6 +99,7 @@ export class MorasynthSynth {
   protected voiceParams: VoiceParams;
   protected vowelFormants: VowelFormantMap;
   protected synthesisMode: SynthesisMode = 'formant';
+  protected enhancements: FormantEnhancements;
   protected dictState: DictState = 'idle';
   protected playbackState: PlaybackState = 'idle';
 
@@ -117,6 +123,7 @@ export class MorasynthSynth {
   constructor(options: MorasynthSynthOptions = {}) {
     this.voiceParams = clampVoiceParams(DEFAULT_VOICE_PARAMS, unwrapVoiceParams(options.voice));
     this.synthesisMode = options.synthesisMode ?? 'formant';
+    this.enhancements = { ...DEFAULT_FORMANT_ENHANCEMENTS, ...(options.enhancements ?? {}) };
     this.vowelFormants = cloneVowelFormants(DEFAULT_VOWEL_FORMANTS);
     if (options.vowelFormants) {
       for (const [k, v] of Object.entries(options.vowelFormants)) {
@@ -253,7 +260,7 @@ export class MorasynthSynth {
     overrides?: Partial<VoiceParams>
   ): UtterancePlan {
     const params = clampVoiceParams(this.voiceParams, overrides);
-    return recomputeProsodyPure(plan, params);
+    return recomputeProsodyPure(plan, params, { microprosody: this.enhancements.microprosody });
   }
 
   public planFromKana(
@@ -295,6 +302,19 @@ export class MorasynthSynth {
 
   public getSynthesisMode(): SynthesisMode {
     return this.synthesisMode;
+  }
+
+  public setFormantEnhancements(partial: Partial<FormantEnhancements>): void {
+    this.enhancements = { ...this.enhancements, ...partial };
+    if (this.continuousVoice instanceof ContinuousVowelVoice && this.activeContinuousVowel) {
+      const vowel = this.activeContinuousVowel;
+      this.stopContinuousVowel();
+      this.startContinuousVowel(vowel);
+    }
+  }
+
+  public getFormantEnhancements(): FormantEnhancements {
+    return { ...this.enhancements };
   }
 
   public setVowelFormants(
@@ -362,7 +382,7 @@ export class MorasynthSynth {
     if (typeof input === 'string') {
       return buildPlanFromKana(input, params);
     }
-    return recomputeProsodyPure(input, params);
+    return recomputeProsodyPure(input, params, { microprosody: this.enhancements.microprosody });
   }
 
   public speak(text: string, overrides?: Partial<VoiceParams>): PlaybackHandle {
@@ -378,7 +398,7 @@ export class MorasynthSynth {
     this.stop();
 
     const params = clampVoiceParams(this.voiceParams, overrides);
-    const plan = recomputeProsodyPure(inputPlan, params);
+    const plan = recomputeProsodyPure(inputPlan, params, { microprosody: this.enhancements.microprosody });
     const speed = Math.max(0.5, Math.min(2.0, params.speed));
 
     let resolveFinished!: () => void;
@@ -420,7 +440,8 @@ export class MorasynthSynth {
             plan,
             params,
             this.vowelFormants,
-            startTime
+            startTime,
+            this.enhancements
           );
         }
         this.activePlayback = scheduled;
@@ -558,7 +579,8 @@ export class MorasynthSynth {
         this.masterGain!,
         vowel,
         params,
-        this.vowelFormants
+        this.vowelFormants,
+        this.enhancements
       );
     }
   }
@@ -595,7 +617,7 @@ export class MorasynthSynth {
       return buffer;
     }
 
-    const totalSec = Math.max(0.1, plan.totalDurationMs / 1000 / speed + 0.08);
+    const totalSec = Math.max(0.1, plan.totalDurationMs / 1000 / speed + (this.enhancements.roomReverb ? 0.14 : 0.08));
     const frameCount = Math.ceil(totalSec * sampleRate);
 
     const offlineCtx = new OfflineAudioContext(1, frameCount, sampleRate);
@@ -605,7 +627,8 @@ export class MorasynthSynth {
       plan,
       params,
       this.vowelFormants,
-      0.01
+      0.01,
+      this.enhancements
     );
 
     return offlineCtx.startRendering();

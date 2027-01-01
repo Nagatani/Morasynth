@@ -335,14 +335,32 @@ export function computeMoraPitchPattern(moraCount: number, accent: number): bool
   return pattern;
 }
 
+const VOICED_OBSTRUENTS = new Set<ConsonantSymbol>([
+  'b',
+  'd',
+  'g',
+  'z',
+  'j',
+  'v',
+  'gy',
+  'by',
+]);
+
+export interface ProsodyOptions {
+  /** Enable consonant-induced F0 microprosody & contextual duration modeling */
+  microprosody?: boolean;
+}
+
 /**
  * Pure prosody & phoneme timeline recomputation helper.
  * Call after editing accent nucleus, reading, devoicing, pause, or interrogative flags.
  */
 export function recomputeProsody(
   inputPlan: UtterancePlan,
-  params: VoiceParams
+  params: VoiceParams,
+  options: ProsodyOptions = {}
 ): UtterancePlan {
+  const enableMicroprosody = options.microprosody ?? true;
   const baseF0 = Math.max(60, Math.min(400, params.pitch));
   const intonationScale = Math.max(0, Math.min(1.5, params.intonation / 100));
   const pauseScale = Math.max(0.2, Math.min(3.0, params.pauseScale));
@@ -475,7 +493,6 @@ export function recomputeProsody(
       if (mora.vowel) {
         const vSym: PhonemeSymbol = mora.vowel;
         const vSpec = DEFAULT_PHONEME_TABLE[vSym];
-        // Slightly shorten devoiced vowels and lengthen utterance-final vowels
         let vDur = vSpec.durationMs;
         if (mora.devoiced) {
           vDur = Math.round(vDur * 0.65);
@@ -485,6 +502,28 @@ export function recomputeProsody(
           vDur = Math.round(vDur * 1.25);
         }
 
+        // Enhancement #4: Microprosody (consonant F0 perturbation + contextual duration)
+        let vowelF0Start = moraF0;
+        if (enableMicroprosody && !mora.devoiced) {
+          if (mora.consonant && VOICELESS_CONSONANTS.has(mora.consonant)) {
+            vowelF0Start = Math.min(600, moraF0 * (1 + 0.06 * Math.max(0.3, intonationScale)));
+          } else if (mora.consonant && VOICED_OBSTRUENTS.has(mora.consonant)) {
+            vowelF0Start = Math.max(55, moraF0 * (1 - 0.035 * Math.max(0.3, intonationScale)));
+          }
+
+          // Contextual duration modeling: intrinsic vowel length + phrase position
+          let durMult = 1.0;
+          if (mIdx === 0 && phrase.moras.length > 2) durMult *= 0.93;
+          if (!isUtteranceFinalMora && mIdx === phrase.moras.length - 1) durMult *= 1.12;
+          if (vSym === 'i' || vSym === 'u') durMult *= 0.92;
+          else if (vSym === 'a') durMult *= 1.06;
+          const nextMora = phrase.moras[mIdx + 1];
+          if (nextMora && (nextMora.vowel === 'N' || (nextMora.consonant && VOICED_OBSTRUENTS.has(nextMora.consonant)))) {
+            durMult *= 1.05;
+          }
+          vDur = Math.max(35, Math.round(vDur * durMult));
+        }
+
         const vEv: PhonemeEvent = {
           symbol: vSym,
           durationMs: vDur,
@@ -492,7 +531,7 @@ export function recomputeProsody(
           endTimeMs: cursorMs + vDur,
           voiced: mora.devoiced ? false : vSpec.voiced,
           devoiced: mora.devoiced,
-          f0Start: moraF0,
+          f0Start: vowelF0Start,
           f0End: moraF0End,
           phraseIndex: pIdx,
           moraIndex: mIdx,

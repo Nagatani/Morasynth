@@ -88,6 +88,12 @@ function createMockAudioContext() {
         type: 'bandpass',
         frequency: createMockAudioParam(1000),
         Q: createMockAudioParam(5),
+        gain: createMockAudioParam(0),
+      })
+    ),
+    createConvolver: vi.fn(() =>
+      makeNode('convolver', {
+        buffer: null,
       })
     ),
     createDynamicsCompressor: vi.fn(() =>

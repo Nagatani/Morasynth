@@ -2,6 +2,21 @@ export type Vowel = 'a' | 'i' | 'u' | 'e' | 'o';
 
 export type SynthesisMode = 'formant' | 'articulatory';
 
+export interface FormantEnhancements {
+  /** 1. Cascade (series F1->F5 peaking) voiced branch + parallel frication branch (Klatt 80 hybrid) */
+  cascadeVoiced: boolean;
+  /** 2. Nasal anti-formant (zero/notch attenuation at 900-1400 Hz) for m, n, N, ny, my */
+  nasalAntiformant: boolean;
+  /** 3. Locus-theory dynamic CV formant transitions (exponential F2/F3 trajectories after plosives) */
+  locusTransitions: boolean;
+  /** 4. Microprosody (consonant-induced F0 perturbation) + contextual phoneme duration modeling */
+  microprosody: boolean;
+  /** 5. Dynamic phrase-level glottal breathiness and warmth taper */
+  dynamicBreath: boolean;
+  /** 6. Subtle early-reflection room reverb (~55ms synthetic IR via ConvolverNode) */
+  roomReverb: boolean;
+}
+
 export type ConsonantSymbol =
   | 'k'
   | 'g'
@@ -211,8 +226,10 @@ export interface MorasynthSynthOptions {
   voice?: Partial<VoiceParams> | VoicePreset;
   audioContext?: AudioContext;
   vowelFormants?: Partial<VowelFormantMap>;
-  /** Synthesis engine mode: 'formant' (default parallel Biquad) or 'articulatory' (AudioWorklet Kelly-Lochbaum vocal tract) */
+  /** Synthesis engine mode: 'formant' (default) or 'articulatory' (AudioWorklet Kelly-Lochbaum vocal tract) */
   synthesisMode?: SynthesisMode;
+  /** Individual toggles for the 6 formant synthesis enhancements (default: all enabled) */
+  enhancements?: Partial<FormantEnhancements>;
 }
 
 export interface MorasynthOptions extends MorasynthSynthOptions {
