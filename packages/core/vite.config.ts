@@ -5,8 +5,8 @@ export default defineConfig({
   build: {
     lib: {
       entry: {
-        index: resolve(__dirname, 'src/index.ts'),
-        synth: resolve(__dirname, 'src/synth.ts'),
+        index: resolve(import.meta.dirname, 'src/index.ts'),
+        synth: resolve(import.meta.dirname, 'src/synth.ts'),
       },
       formats: ['es'],
       fileName: (_format, entryName) => `${entryName}.js`,
