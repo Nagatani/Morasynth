@@ -1,0 +1,104 @@
+# Letforge の新しい版が出たら、更新して検査し、PR を作る。
+# `letforge automate` が作ったもの。曜日や検査の内容は、自由に変えてよい。
+# 説明: https://github.com/Nagatani/Letforge/blob/main/docs/update.md
+name: "Letforge の更新（apps/studio）"
+
+on:
+  schedule:
+    - cron: '17 0 * * 1' # 毎週月曜日の 9:17（日本時間）。時刻は UTC で書く
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: letforge-update-apps-studio
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: "apps/studio"
+    env:
+      LETFORGE: https://nagatani.github.io/Letforge/letforge.tgz
+      SUMMARY: ${{ github.workspace }}/../letforge-update.md
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # キャッシュは使わない。npx が前の版の Letforge を使い続けるため
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: 新しい版にする
+        id: letforge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(npx --yes "$LETFORGE" --version)
+          branch="letforge/apps-studio/update-$version"
+          if [ -n "$(gh pr list --head "$branch" --state all --json number --jq '.[].number')" ]; then
+            echo "$version の PR は、すでに作ってあります"
+            exit 0
+          fi
+          # 終了コード 1 は、編集したファイルを残したという知らせ
+          npx --yes "$LETFORGE" update --summary "$SUMMARY" || [ $? -eq 1 ]
+          if [ ! -f "$SUMMARY" ]; then
+            echo "新しい版はありません"
+            exit 0
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+
+      - name: 依存を入れる
+        if: steps.letforge.outputs.version
+        run: |
+          npm ci
+
+      # npm test が辞書ファイルを読む（deploy-pages.yml と同じ準備）
+      - name: 辞書を用意する
+        if: steps.letforge.outputs.version
+        run: npm run copy:dict --prefix ../..
+
+      # 失敗しても止めず、結果を PR に書く
+      - name: 検査する
+        if: steps.letforge.outputs.version
+        run: |
+          printf '\n## 検査の結果\n\n' >> "$SUMMARY"
+          cd ../.. # 全体の手順を使う
+          for script in build test; do
+            if npm run "$script"; then result='✅ 成功'; else result='❌ 失敗'; fi
+            echo "- \`$script\`: $result" >> "$SUMMARY"
+          done
+
+      - name: PR を作る
+        if: steps.letforge.outputs.version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.letforge.outputs.version }}
+          BRANCH: ${{ steps.letforge.outputs.branch }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          printf '\n---\n\n[実行の記録](%s)。ほかの CI は、PR の画面で「Approve workflows to run」を押すと動きます。\n' "$RUN" >> "$SUMMARY"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch --create "$BRANCH"
+          git add -- letforge.json src/letforge
+          git commit --no-verify --message "Letforge を $VERSION に更新"
+          gh auth setup-git
+          git push --no-verify --force origin "$BRANCH"
+          if ! gh pr create --head "$BRANCH" --title "Letforge を $VERSION に更新（apps/studio）" --body-file "$SUMMARY"; then
+            echo "::error::PR を作れませんでした。Settings → Actions → General の「Allow GitHub Actions to create and approve pull requests」を有効にして、もう一度実行してください"
+            exit 1
+          fi
+          # 前の版の PR が残っていれば閉じる。ブランチは消さない
+          gh pr list --state open --limit 100 --json number,headRefName --jq '.[] | select(.headRefName | startswith("letforge/apps-studio/update-")) | select(.headRefName != env.BRANCH) | .number' |
+            while read -r number; do
+              gh pr close "$number" --comment "Letforge $VERSION の PR に置き換えました。"
+            done
